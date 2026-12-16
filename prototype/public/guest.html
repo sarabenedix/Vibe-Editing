@@ -18,15 +18,23 @@
     .detail { margin: 6px 0; }
     .message { font-style: italic; color: var(--muted); }
     .buttons { display: flex; gap: 10px; }
-    button, .button { flex: 1; font: inherit; padding: 12px; border-radius: 12px; border: 2px solid var(--accent); background: #fff; color: var(--accent); cursor: pointer; text-align: center; text-decoration: none; display: block; }
+    button, .button { font: inherit; padding: 12px; border-radius: 12px; border: 2px solid var(--accent); background: #fff; color: var(--accent); cursor: pointer; text-align: center; text-decoration: none; display: block; flex: 1; }
     button.selected, button.primary { background: var(--accent); color: #fff; }
     button:disabled { opacity: .5; cursor: default; }
-    input, select { width: 100%; font: inherit; padding: 10px; border-radius: 10px; border: 1px solid var(--line); margin: 6px 0 10px; background: #fff; }
-    label { font-size: 14px; color: var(--muted); }
-    .claim { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--line); }
-    .claim small { color: var(--muted); }
-    .remove { flex: none; width: auto; padding: 6px 10px; font-size: 13px; border-width: 1px; }
-    .error { color: #b91c1c; font-size: 14px; min-height: 18px; }
+    input { font: inherit; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: #fff; min-width: 0; }
+    .category { border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; background: #fff; }
+    .category-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .category-head strong { font-size: 16px; }
+    .count { font-size: 13px; color: var(--muted); }
+    .signup-row { display: flex; gap: 8px; margin-top: 10px; }
+    .signup-row input { flex: 1; }
+    .signup-row button { flex: none; width: auto; padding: 10px 14px; background: var(--accent); color: #fff; }
+    .signups { margin-top: 10px; font-size: 14px; }
+    .signup { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px dashed var(--line); }
+    .signup:last-child { border-bottom: none; }
+    .signup small { color: var(--muted); }
+    .remove { flex: none; width: auto; padding: 4px 10px; font-size: 13px; border-width: 1px; }
+    .error { color: #b91c1c; font-size: 14px; min-height: 18px; margin: 8px 0 0; }
     .status { font-size: 14px; color: var(--muted); }
     .hidden { display: none; }
   </style>
@@ -60,24 +68,23 @@
 
       <div class="section hidden" id="potluckSection">
         <h2>What are you bringing?</h2>
-        <form id="claimForm">
-          <label for="item" id="itemLabel">Your dish</label>
-          <select id="categorySelect" class="hidden"></select>
-          <input id="itemText" type="text" maxlength="80" placeholder="e.g. Green salad">
-          <button class="primary" type="submit">Sign up</button>
-          <p class="error" id="claimError"></p>
-        </form>
-        <h2 style="margin-top:16px">Already signed up</h2>
-        <div id="claims"></div>
+        <p class="status">Pick a category, then describe your dish, for example "chocolate chip cookies".</p>
+        <div id="categories"></div>
+        <p class="error" id="claimError"></p>
       </div>
     </div>
   </div>
 
 <script>
   const token = decodeURIComponent(location.pathname.replace(/^\/i\//, '').replace(/\/$/, ''));
+  const API = `/api/invite/${encodeURIComponent(token)}`;
   let state = null;
 
   const $ = (id) => document.getElementById(id);
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
 
   function formatWhen(iso) {
     const d = new Date(iso);
@@ -96,13 +103,18 @@
     return json;
   }
 
+  async function refresh() {
+    state = await api('GET', API);
+    render();
+  }
+
   function render() {
-    const { event, guest, claims } = state;
+    const { event, guest } = state;
     $('loading').classList.add('hidden');
     $('content').classList.remove('hidden');
     $('title').textContent = event.title;
     $('when').textContent = formatWhen(event.startsAt);
-    $('where').textContent = event.location ? event.location : '';
+    $('where').textContent = event.location || '';
     $('message').textContent = event.message || '';
     $('greeting').textContent = `Hi ${guest.name}, will you come?`;
 
@@ -113,62 +125,88 @@
 
     const showCalendar = guest.rsvp === 'yes' || guest.rsvp === 'maybe';
     $('calendar').classList.toggle('hidden', !showCalendar);
-    $('calendar').href = `/api/invite/${encodeURIComponent(token)}/calendar.ics`;
+    $('calendar').href = `${API}/calendar.ics`;
 
-    if (event.potluck) {
-      $('potluckSection').classList.remove('hidden');
-      const hasCategories = event.categories.length > 0;
-      if (hasCategories) {
-        $('categorySelect').innerHTML = event.categories
-          .map((c) => `<option value="${escapeAttr(c)}">${escapeHtml(c)}</option>`).join('');
-        if (event.allowFreeText) {
-          $('categorySelect').insertAdjacentHTML('beforeend', '<option value="">Something else…</option>');
-        }
-      }
-      $('categorySelect').classList.toggle('hidden', !hasCategories);
-      updateItemInput();
-      renderClaims(claims);
-    } else {
-      $('potluckSection').classList.add('hidden');
-    }
+    $('potluckSection').classList.toggle('hidden', !event.potluck);
+    if (event.potluck) renderCategories();
   }
 
-  function renderClaims(claims) {
-    const list = $('claims');
-    if (!claims.length) {
-      list.innerHTML = '<p class="status">No one has signed up yet.</p>';
-      return;
-    }
-    list.innerHTML = claims.map((c) => `
-      <div class="claim">
-        <div><strong>${escapeHtml(c.item)}</strong>${c.quantity > 1 ? ` × ${c.quantity}` : ''}<br>
-          <small>${escapeHtml(c.guestName)}${c.mine ? ' (you)' : ''}</small></div>
-        ${c.mine ? `<button class="remove" data-remove="${escapeAttr(c.id)}">Remove</button>` : ''}
-      </div>`).join('');
-    list.querySelectorAll('[data-remove]').forEach((btn) => {
+  // One row per category: its existing sign-ups, then a description box and Sign up button.
+  function renderCategories() {
+    const { event, claims } = state;
+    const rows = event.categories.map((cat) => ({ name: cat, isOther: false }));
+    if (event.allowFreeText || rows.length === 0) rows.push({ name: 'Other', isOther: true });
+
+    $('categories').innerHTML = rows.map((row) => {
+      const items = claims.filter((c) => row.isOther ? !event.categories.includes(c.item) : c.item === row.name);
+      const count = row.isOther ? '' : `${items.length} of ${event.maxPerCategory} spots taken`;
+      const full = !row.isOther && items.length >= event.maxPerCategory;
+      return `
+        <div class="category" data-category="${escapeHtml(row.name)}" data-other="${row.isOther}">
+          <div class="category-head">
+            <strong>${escapeHtml(row.name)}</strong>
+            <span class="count">${escapeHtml(count)}</span>
+          </div>
+          <div class="signups">
+            ${items.length ? items.map((c) => `
+              <div class="signup">
+                <div><strong>${escapeHtml(c.note || c.item)}</strong>${c.quantity > 1 ? ` × ${c.quantity}` : ''}
+                  <br><small>${escapeHtml(c.guestName)}${c.mine ? ' (you)' : ''}</small></div>
+                ${c.mine ? `<button class="remove" data-remove="${escapeHtml(c.id)}">Remove</button>` : ''}
+              </div>`).join('') : '<p class="status">No one has signed up yet.</p>'}
+          </div>
+          ${full ? '<p class="status">This category is full.</p>' : `
+          <div class="signup-row">
+            <input type="text" maxlength="120" placeholder="${row.isOther ? 'What are you bringing?' : 'e.g. chocolate chip cookies'}" aria-label="What you are bringing in ${escapeHtml(row.name)}">
+            <button type="button" data-signup="${escapeHtml(row.name)}" data-other="${row.isOther}">Sign up</button>
+          </div>`}
+        </div>`;
+    }).join('');
+
+    document.querySelectorAll('[data-signup]').forEach((btn) => {
+      btn.addEventListener('click', () => signUp(btn));
+    });
+    document.querySelectorAll('[data-remove]').forEach((btn) => {
       btn.addEventListener('click', () => removeClaim(btn.dataset.remove));
     });
   }
 
-  function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  }
-  function escapeAttr(s) { return escapeHtml(s); }
-
-  async function load() {
+  async function signUp(btn) {
+    $('claimError').textContent = '';
+    const box = btn.parentElement.querySelector('input');
+    const note = box.value.trim();
+    if (!note) {
+      $('claimError').textContent = 'Please describe what you are bringing.';
+      return;
+    }
+    const isOther = btn.dataset.other === 'true';
+    // For a category row, the category is the item; the description is the note.
+    // For "Other", the description is the item itself.
+    const body = isOther
+      ? { item: note, note: '' }
+      : { item: btn.dataset.signup, note };
     try {
-      state = await api('GET', `/api/invite/${encodeURIComponent(token)}`);
-      render();
+      await api('POST', `${API}/claims`, body);
+      box.value = '';
+      await refresh();
     } catch (err) {
-      $('loading').classList.add('hidden');
-      $('invalid').classList.remove('hidden');
+      $('claimError').textContent = err.message;
+    }
+  }
+
+  async function removeClaim(id) {
+    try {
+      await api('DELETE', `${API}/claims/${encodeURIComponent(id)}`);
+      await refresh();
+    } catch (err) {
+      $('claimError').textContent = err.message;
     }
   }
 
   document.querySelectorAll('[data-rsvp]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       try {
-        const result = await api('POST', `/api/invite/${encodeURIComponent(token)}/rsvp`, { status: btn.dataset.rsvp });
+        const result = await api('POST', `${API}/rsvp`, { status: btn.dataset.rsvp });
         state.guest.rsvp = result.rsvp;
         render();
       } catch (err) {
@@ -177,42 +215,10 @@
     });
   });
 
-  // Show the free-text box when there are no categories, or when "Something else" is chosen.
-  function updateItemInput() {
-    const hasCategories = state.event.categories.length > 0;
-    const showText = !hasCategories || $('categorySelect').value === '';
-    $('itemText').classList.toggle('hidden', !showText);
-  }
-
-  $('categorySelect').addEventListener('change', updateItemInput);
-
-  $('claimForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    $('claimError').textContent = '';
-    const hasCategories = state.event.categories.length > 0;
-    const selected = $('categorySelect').value;
-    const item = hasCategories && selected ? selected : $('itemText').value.trim();
-    try {
-      await api('POST', `/api/invite/${encodeURIComponent(token)}/claims`, { item });
-      $('itemText').value = '';
-      state = await api('GET', `/api/invite/${encodeURIComponent(token)}`);
-      render();
-    } catch (err) {
-      $('claimError').textContent = err.message;
-    }
+  refresh().catch(() => {
+    $('loading').classList.add('hidden');
+    $('invalid').classList.remove('hidden');
   });
-
-  async function removeClaim(id) {
-    try {
-      await api('DELETE', `/api/invite/${encodeURIComponent(token)}/claims/${encodeURIComponent(id)}`);
-      state = await api('GET', `/api/invite/${encodeURIComponent(token)}`);
-      render();
-    } catch (err) {
-      $('claimError').textContent = err.message;
-    }
-  }
-
-  load();
 </script>
 </body>
 </html>

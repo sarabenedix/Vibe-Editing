@@ -115,9 +115,28 @@ server.listen(0, async () => {
 
   await test('potluck: guest can claim a category', async () => {
     const token = yesGuest.replace('/i/', '');
-    const r = await call('POST', `/api/invite/${token}/claims`, { item: 'Dessert' });
+    const r = await call('POST', `/api/invite/${token}/claims`, { item: 'Dessert', note: 'Chocolate chip cookies' });
     assert.strictEqual(r.status, 201);
     claimId = r.json.id;
+  });
+
+  await test('potluck: the description is saved and shown to other guests', async () => {
+    const token = otherGuest.replace('/i/', '');
+    const r = await call('GET', `/api/invite/${token}`);
+    assert.strictEqual(r.json.claims[0].note, 'Chocolate chip cookies');
+    const host = await call('GET', `/api/host/${hostKey}`);
+    assert.strictEqual(host.json.claims[0].note, 'Chocolate chip cookies');
+  });
+
+  await test('potluck: description is trimmed and limited to 120 characters', async () => {
+    const token = otherGuest.replace('/i/', '');
+    const long = 'x'.repeat(300);
+    const r = await call('POST', `/api/invite/${token}/claims`, { item: 'Appetizer', note: '  ' + long + '  ' });
+    assert.strictEqual(r.status, 201);
+    const view = await call('GET', `/api/invite/${token}`);
+    const saved = view.json.claims.find((c) => c.item === 'Appetizer');
+    assert.strictEqual(saved.note.length, 120);
+    await call('DELETE', `/api/invite/${token}/claims/${saved.id}`);
   });
 
   await test('potluck: a full category is rejected', async () => {

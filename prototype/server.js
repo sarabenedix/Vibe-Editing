@@ -180,7 +180,7 @@ async function handleApi(req, res, url) {
         rsvp: g.rsvp,
         link: `/i/${g.token}`,
       })),
-      claims: event.claims.map((c) => ({ guestName: c.guestName, item: c.item, quantity: c.quantity })),
+      claims: event.claims.map((c) => ({ guestName: c.guestName, item: c.item, note: c.note || '', quantity: c.quantity })),
     });
   }
 
@@ -217,6 +217,7 @@ async function handleApi(req, res, url) {
         id: c.id,
         guestName: c.guestName,
         item: c.item,
+        note: c.note || '',
         quantity: c.quantity,
         mine: c.guestId === guest.id,
       })) : [],
@@ -255,6 +256,7 @@ async function handleApi(req, res, url) {
       guestId: guest.id,
       guestName: guest.name,
       item,
+      note: cleanString(body.note, 120),
       quantity: Math.max(1, Math.min(Number(body.quantity) || 1, 99)),
     };
     event.claims.push(claim);

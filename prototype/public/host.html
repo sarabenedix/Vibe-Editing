@@ -202,8 +202,8 @@
     if (data.event.potluck) {
       $('claimsPanel').classList.remove('hidden');
       $('claims').innerHTML = data.claims.length ? data.claims.map((c) =>
-        `<div class="guest"><strong>${escapeHtml(c.item)}</strong>${c.quantity > 1 ? ` × ${c.quantity}` : ''}
-         <span class="muted"> — ${escapeHtml(c.guestName)}</span></div>`).join('')
+        `<div class="guest"><strong>${escapeHtml(c.note || c.item)}</strong>${c.quantity > 1 ? ` × ${c.quantity}` : ''}
+         <div class="muted">${escapeHtml(c.item)} — ${escapeHtml(c.guestName)}</div></div>`).join('')
         : '<p class="muted">No sign-ups yet.</p>';
     } else {
       $('claimsPanel').classList.add('hidden');

@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>You're invited</title>
+  <style>
+    :root { --ink: #2b2118; --paper: #fdf8f1; --accent: #c2410c; --muted: #7a6a5c; --line: #eadfd2; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #f4ece1; color: var(--ink); }
+    .card { max-width: 480px; margin: 24px auto; background: var(--paper); border-radius: 20px; overflow: hidden; box-shadow: 0 10px 30px rgba(60,40,20,.15); }
+    .hero { background: linear-gradient(135deg, #f59e0b, #c2410c); color: #fff; padding: 32px 24px; text-align: center; }
+    .hero h1 { margin: 0 0 8px; font-size: 28px; line-height: 1.2; }
+    .hero p { margin: 0; opacity: .95; }
+    .section { padding: 20px 24px; border-top: 1px solid var(--line); }
+    .section h2 { font-size: 16px; margin: 0 0 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+    .detail { margin: 6px 0; }
+    .message { font-style: italic; color: var(--muted); }
+    .buttons { display: flex; gap: 10px; }
+    button, .button { flex: 1; font: inherit; padding: 12px; border-radius: 12px; border: 2px solid var(--accent); background: #fff; color: var(--accent); cursor: pointer; text-align: center; text-decoration: none; display: block; }
+    button.selected, button.primary { background: var(--accent); color: #fff; }
+    button:disabled { opacity: .5; cursor: default; }
+    input, select { width: 100%; font: inherit; padding: 10px; border-radius: 10px; border: 1px solid var(--line); margin: 6px 0 10px; background: #fff; }
+    label { font-size: 14px; color: var(--muted); }
+    .claim { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+    .claim small { color: var(--muted); }
+    .remove { flex: none; width: auto; padding: 6px 10px; font-size: 13px; border-width: 1px; }
+    .error { color: #b91c1c; font-size: 14px; min-height: 18px; }
+    .status { font-size: 14px; color: var(--muted); }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div id="loading" class="section">Loading your invitation…</div>
+    <div id="invalid" class="section hidden">This invitation link is not valid. Check the link you were sent, or ask the host to resend it.</div>
+
+    <div id="content" class="hidden">
+      <div class="hero">
+        <h1 id="title"></h1>
+        <p id="when"></p>
+      </div>
+
+      <div class="section">
+        <div class="detail"><strong id="where"></strong></div>
+        <div class="detail message" id="message"></div>
+      </div>
+
+      <div class="section">
+        <h2 id="greeting">Will you come?</h2>
+        <div class="buttons">
+          <button data-rsvp="yes">Yes</button>
+          <button data-rsvp="maybe">Maybe</button>
+          <button data-rsvp="no">No</button>
+        </div>
+        <p class="status" id="rsvpStatus"></p>
+        <a class="button hidden" id="calendar" href="#">Add to my calendar</a>
+      </div>
+
+      <div class="section hidden" id="potluckSection">
+        <h2>What are you bringing?</h2>
+        <form id="claimForm">
+          <label for="item" id="itemLabel">Your dish</label>
+          <select id="categorySelect" class="hidden"></select>
+          <input id="itemText" type="text" maxlength="80" placeholder="e.g. Green salad">
+          <button class="primary" type="submit">Sign up</button>
+          <p class="error" id="claimError"></p>
+        </form>
+        <h2 style="margin-top:16px">Already signed up</h2>
+        <div id="claims"></div>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const token = decodeURIComponent(location.pathname.replace(/^\/i\//, '').replace(/\/$/, ''));
+  let state = null;
+
+  const $ = (id) => document.getElementById(id);
+
+  function formatWhen(iso) {
+    const d = new Date(iso);
+    if (isNaN(d)) return '';
+    return d.toLocaleString([], { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  }
+
+  async function api(method, path, body) {
+    const res = await fetch(path, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : {},
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error || 'Something went wrong.');
+    return json;
+  }
+
+  function render() {
+    const { event, guest, claims } = state;
+    $('loading').classList.add('hidden');
+    $('content').classList.remove('hidden');
+    $('title').textContent = event.title;
+    $('when').textContent = formatWhen(event.startsAt);
+    $('where').textContent = event.location ? event.location : '';
+    $('message').textContent = event.message || '';
+    $('greeting').textContent = `Hi ${guest.name}, will you come?`;
+
+    document.querySelectorAll('[data-rsvp]').forEach((btn) => {
+      btn.classList.toggle('selected', btn.dataset.rsvp === guest.rsvp);
+    });
+    $('rsvpStatus').textContent = guest.rsvp ? `You RSVP'd: ${guest.rsvp}` : '';
+
+    const showCalendar = guest.rsvp === 'yes' || guest.rsvp === 'maybe';
+    $('calendar').classList.toggle('hidden', !showCalendar);
+    $('calendar').href = `/api/invite/${encodeURIComponent(token)}/calendar.ics`;
+
+    if (event.potluck) {
+      $('potluckSection').classList.remove('hidden');
+      const hasCategories = event.categories.length > 0;
+      if (hasCategories) {
+        $('categorySelect').innerHTML = event.categories
+          .map((c) => `<option value="${escapeAttr(c)}">${escapeHtml(c)}</option>`).join('');
+        if (event.allowFreeText) {
+          $('categorySelect').insertAdjacentHTML('beforeend', '<option value="">Something else…</option>');
+        }
+      }
+      $('categorySelect').classList.toggle('hidden', !hasCategories);
+      updateItemInput();
+      renderClaims(claims);
+    } else {
+      $('potluckSection').classList.add('hidden');
+    }
+  }
+
+  function renderClaims(claims) {
+    const list = $('claims');
+    if (!claims.length) {
+      list.innerHTML = '<p class="status">No one has signed up yet.</p>';
+      return;
+    }
+    list.innerHTML = claims.map((c) => `
+      <div class="claim">
+        <div><strong>${escapeHtml(c.item)}</strong>${c.quantity > 1 ? ` × ${c.quantity}` : ''}<br>
+          <small>${escapeHtml(c.guestName)}${c.mine ? ' (you)' : ''}</small></div>
+        ${c.mine ? `<button class="remove" data-remove="${escapeAttr(c.id)}">Remove</button>` : ''}
+      </div>`).join('');
+    list.querySelectorAll('[data-remove]').forEach((btn) => {
+      btn.addEventListener('click', () => removeClaim(btn.dataset.remove));
+    });
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  function escapeAttr(s) { return escapeHtml(s); }
+
+  async function load() {
+    try {
+      state = await api('GET', `/api/invite/${encodeURIComponent(token)}`);
+      render();
+    } catch (err) {
+      $('loading').classList.add('hidden');
+      $('invalid').classList.remove('hidden');
+    }
+  }
+
+  document.querySelectorAll('[data-rsvp]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        const result = await api('POST', `/api/invite/${encodeURIComponent(token)}/rsvp`, { status: btn.dataset.rsvp });
+        state.guest.rsvp = result.rsvp;
+        render();
+      } catch (err) {
+        $('rsvpStatus').textContent = err.message;
+      }
+    });
+  });
+
+  // Show the free-text box when there are no categories, or when "Something else" is chosen.
+  function updateItemInput() {
+    const hasCategories = state.event.categories.length > 0;
+    const showText = !hasCategories || $('categorySelect').value === '';
+    $('itemText').classList.toggle('hidden', !showText);
+  }
+
+  $('categorySelect').addEventListener('change', updateItemInput);
+
+  $('claimForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('claimError').textContent = '';
+    const hasCategories = state.event.categories.length > 0;
+    const selected = $('categorySelect').value;
+    const item = hasCategories && selected ? selected : $('itemText').value.trim();
+    try {
+      await api('POST', `/api/invite/${encodeURIComponent(token)}/claims`, { item });
+      $('itemText').value = '';
+      state = await api('GET', `/api/invite/${encodeURIComponent(token)}`);
+      render();
+    } catch (err) {
+      $('claimError').textContent = err.message;
+    }
+  });
+
+  async function removeClaim(id) {
+    try {
+      await api('DELETE', `/api/invite/${encodeURIComponent(token)}/claims/${encodeURIComponent(id)}`);
+      state = await api('GET', `/api/invite/${encodeURIComponent(token)}`);
+      render();
+    } catch (err) {
+      $('claimError').textContent = err.message;
+    }
+  }
+
+  load();
+</script>
+</body>
+</html>

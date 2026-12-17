@@ -7,7 +7,7 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <meta name="theme-color" content="#c2410c">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Potluck">
+  <meta name="apple-mobile-web-app-title" content="PartyGram">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="apple-touch-icon" href="/icons/icon-180.png">
   <link rel="icon" href="/icons/icon-192.png" type="image/png">
@@ -141,7 +141,8 @@
 
     const attending = guest.rsvp === 'yes' || guest.rsvp === 'maybe';
     $('headcountRow').classList.toggle('hidden', !attending);
-    if (attending) $('headcount').value = guest.headcount;
+    // Don't overwrite a number the guest is typing right now.
+    if (attending && document.activeElement !== $('headcount')) $('headcount').value = guest.headcount;
 
     const showCalendar = attending;
     $('calendar').classList.toggle('hidden', !showCalendar);

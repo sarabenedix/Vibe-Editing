@@ -3,7 +3,7 @@
 // shell still loads without a connection. It never caches API responses, so
 // invitation details, RSVPs, and sign-ups always come from the server.
 
-const CACHE = 'potluck-shell-v1';
+const CACHE = 'partygram-shell-v1';
 const SHELL = [
   '/host.html',
   '/guest.html',

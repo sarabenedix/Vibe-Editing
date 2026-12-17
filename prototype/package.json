@@ -1,8 +1,8 @@
 {
-  "name": "potluck-prototype",
+  "name": "partygram-prototype",
   "version": "0.2.0",
   "private": true,
-  "description": "Single-host potluck invitation prototype, stored in Postgres (Supabase-compatible)",
+  "description": "Single-host PartyGram prototype, stored in Postgres (Supabase-compatible)",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

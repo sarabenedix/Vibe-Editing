@@ -1,4 +1,4 @@
-// Single-host prototype for the potluck invitation platform.
+// PartyGram: single-host prototype.
 // Storage is Postgres (Supabase-compatible). Uses the pg driver and Node's built-in http module.
 // Features: events, private per-guest links, RSVP with headcount, optional potluck
 // sign-up, add-to-calendar (.ics), and a host page with per-guest text links.
@@ -156,9 +156,9 @@ function eventToIcs(event, guest) {
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Potluck Invitations//Prototype//EN',
+    'PRODID:-//PartyGram//Prototype//EN',
     'BEGIN:VEVENT',
-    `UID:${event.id}-${guest.id}@potluck-prototype`,
+    `UID:${event.id}-${guest.id}@partygram-prototype`,
     `DTSTAMP:${fmt(new Date())}`,
     `DTSTART:${fmt(start)}`,
     `DTEND:${fmt(end)}`,
@@ -416,7 +416,7 @@ if (require.main === module) {
   initDb()
     .then(() => {
       server.listen(PORT, () => {
-        console.log(`Potluck prototype running at http://localhost:${PORT}`);
+        console.log(`PartyGram prototype running at http://localhost:${PORT}`);
       });
     })
     .catch((err) => {

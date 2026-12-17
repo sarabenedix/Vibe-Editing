@@ -1,7 +1,7 @@
 {
-  "name": "Potluck Invitations",
-  "short_name": "Potluck",
-  "description": "Private invitations, RSVPs, and potluck sign-ups.",
+  "name": "PartyGram",
+  "short_name": "PartyGram",
+  "description": "Private party invitations, RSVPs, and sign-ups.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

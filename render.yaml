@@ -3,7 +3,7 @@
 # so set DATABASE_URL in the Render dashboard. Do not put the password in this file.
 services:
   - type: web
-    name: potluck-prototype
+    name: partygram
     runtime: node
     plan: free
     buildCommand: npm --prefix prototype install

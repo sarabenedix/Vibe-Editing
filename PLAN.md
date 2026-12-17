@@ -1,4 +1,4 @@
-# Potluck Invitation Platform: Feature Plan
+# PartyGram: Feature Plan
 
 A web-based invitation platform for hosting potlucks and other events. Hosts create private events, and only the people they invite can see the details.
 

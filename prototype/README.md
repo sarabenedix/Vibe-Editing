@@ -1,4 +1,4 @@
-# Potluck invitation prototype (single host)
+# PartyGram prototype (single host)
 
 A working prototype of the core features in `PLAN.md` (features 1–5, plus the calendar, texting, and optional potluck pieces):
 

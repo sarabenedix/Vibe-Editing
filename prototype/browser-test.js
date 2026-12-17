@@ -1,13 +1,12 @@
 // Browser checks for the prototype pages, run in a headless browser at phone size.
 //
-//   node prototype/browser-test.js                      # starts a local server with a temporary data file
+//   node prototype/browser-test.js                      # starts a local server on the test database
 //   BASE_URL=https://your-site.example node prototype/browser-test.js   # tests a deployed site
 //
 // Needs Playwright with Chromium. On this environment it is pre-installed;
 // elsewhere run `npm i playwright` then `npx playwright install chromium`.
 
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const assert = require('assert');
 
@@ -20,10 +19,15 @@ try {
 }
 
 async function startLocalServer() {
-  process.env.DATA_FILE = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'potluck-browser-')), 'data.json');
-  const { server } = require('./server.js');
+  process.env.DATABASE_URL = process.env.TEST_DATABASE_URL
+    || 'postgres://postgres:test@localhost/potluck_test';
+  const { server, pool, initDb } = require('./server.js');
+  await initDb();
   await new Promise((resolve) => server.listen(0, resolve));
-  return { base: `http://localhost:${server.address().port}`, close: () => server.close() };
+  return {
+    base: `http://localhost:${server.address().port}`,
+    close: async () => { server.close(); await pool.end(); },
+  };
 }
 
 async function api(base, method, url, body) {
@@ -146,7 +150,7 @@ async function run() {
   });
 
   await browser.close();
-  if (local) local.close();
+  if (local) await local.close();
 
   let failed = 0;
   for (const [status, name, detail] of results) {

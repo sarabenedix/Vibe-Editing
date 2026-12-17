@@ -1,50 +1,84 @@
 // Single-host prototype for the potluck invitation platform.
-// No external packages: Node's built-in http module and a JSON file for storage.
-// Features covered: events, private per-guest links, RSVP, optional potluck
+// Storage is Postgres (Supabase-compatible). Uses the pg driver and Node's built-in http module.
+// Features: events, private per-guest links, RSVP with headcount, optional potluck
 // sign-up, add-to-calendar (.ics), and a host page with per-guest text links.
 
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { Pool } = require('pg');
 
 const PORT = Number(process.env.PORT) || 3000;
-const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
-// ---------- storage ----------
+// ---------- database ----------
 
-function loadData() {
-  try {
-    return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
-  } catch (err) {
-    if (err.code === 'ENOENT') return { events: [] };
-    throw err;
-  }
-}
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL || 'postgres://postgres:test@localhost/potluck',
+  // Hosted databases such as Supabase require SSL. Set DATABASE_SSL=true there.
+  ssl: process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: false } : false,
+  max: 10,
+});
 
-let data = loadData();
-
-function saveData() {
-  const tmp = DATA_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
-  fs.renameSync(tmp, DATA_FILE);
+async function initDb() {
+  const sql = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
+  await pool.query(sql);
 }
 
 function newSecret(bytes = 18) {
   return crypto.randomBytes(bytes).toString('base64url');
 }
 
-function findEventByHostKey(hostKey) {
-  return data.events.find((e) => e.hostKey === hostKey) || null;
+// Loads one event with its guests and claims, in the shape the handlers use.
+async function loadEvent(db, eventId) {
+  const e = (await db.query('select * from events where id = $1', [eventId])).rows[0];
+  if (!e) return null;
+  const guests = (await db.query(
+    'select * from guests where event_id = $1 order by created_at, id', [eventId])).rows;
+  const claims = (await db.query(
+    'select * from claims where event_id = $1 order by created_at, id', [eventId])).rows;
+  return {
+    id: e.id,
+    hostKey: e.host_key,
+    title: e.title,
+    hostName: e.host_name,
+    startsAt: e.starts_at,
+    location: e.location,
+    message: e.message,
+    potluck: e.potluck,
+    categories: e.categories,
+    allowFreeText: e.allow_free_text,
+    maxPerCategory: e.max_per_category,
+    guests: guests.map((g) => ({
+      id: g.id, token: g.token, name: g.name, phone: g.phone, rsvp: g.rsvp, headcount: g.headcount,
+    })),
+    claims: claims.map((c) => ({
+      id: c.id, guestId: c.guest_id, guestName: '', item: c.item, note: c.note, quantity: c.quantity,
+    })),
+  };
 }
 
-function findGuestByToken(token) {
-  for (const event of data.events) {
-    const guest = event.guests.find((g) => g.token === token);
-    if (guest) return { event, guest };
-  }
-  return null;
+// Fill in guest names on claims (kept separate so claims stay simple to query).
+function attachGuestNames(event) {
+  const names = new Map(event.guests.map((g) => [g.id, g.name]));
+  for (const c of event.claims) c.guestName = names.get(c.guestId) || '';
+  return event;
+}
+
+async function findEventByHostKey(hostKey) {
+  const row = (await pool.query('select id from events where host_key = $1', [hostKey])).rows[0];
+  if (!row) return null;
+  return attachGuestNames(await loadEvent(pool, row.id));
+}
+
+async function findGuestByToken(token) {
+  const row = (await pool.query(
+    'select event_id from guests where token = $1', [token])).rows[0];
+  if (!row) return null;
+  const event = attachGuestNames(await loadEvent(pool, row.event_id));
+  const guest = event.guests.find((g) => g.token === token);
+  return guest ? { event, guest } : null;
 }
 
 // ---------- helpers ----------
@@ -152,30 +186,32 @@ async function handleApi(req, res, url) {
     const categories = Array.isArray(body.categories)
       ? body.categories.map((c) => cleanString(c, 60)).filter(Boolean).slice(0, 20)
       : [];
-    const event = {
-      id: newSecret(9),
-      hostKey: newSecret(24),
-      title,
-      hostName: cleanString(body.hostName, 80),
-      startsAt: cleanString(body.startsAt, 40),
-      location: cleanString(body.location, 200),
-      message: cleanString(body.message, 1000),
-      potluck: body.potluck === true,
-      categories,
-      allowFreeText: body.allowFreeText !== false,
-      maxPerCategory: Math.max(1, Math.min(Number(body.maxPerCategory) || 3, 50)),
-      createdAt: new Date().toISOString(),
-      guests: [],
-      claims: [],
-    };
-    data.events.push(event);
-    saveData();
-    return sendJson(res, 201, { hostKey: event.hostKey });
+    const id = newSecret(9);
+    const hostKey = newSecret(24);
+    await pool.query(
+      `insert into events (id, host_key, title, host_name, starts_at, location, message,
+                           potluck, categories, allow_free_text, max_per_category)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [
+        id,
+        hostKey,
+        title,
+        cleanString(body.hostName, 80),
+        cleanString(body.startsAt, 40),
+        cleanString(body.location, 200),
+        cleanString(body.message, 1000),
+        body.potluck === true,
+        categories,
+        body.allowFreeText !== false,
+        Math.max(1, Math.min(Number(body.maxPerCategory) || 3, 50)),
+      ]
+    );
+    return sendJson(res, 201, { hostKey });
   }
 
   // GET /api/host/:hostKey  -> host dashboard data (includes guest links)
   if (method === 'GET' && parts[1] === 'host' && parts.length === 3) {
-    const event = findEventByHostKey(parts[2]);
+    const event = await findEventByHostKey(parts[2]);
     if (!event) return sendError(res, 404, 'Event not found.');
     return sendJson(res, 200, {
       event: { ...publicEventView(event), hostKey: event.hostKey },
@@ -187,34 +223,32 @@ async function handleApi(req, res, url) {
         headcount: g.headcount ?? (g.rsvp === 'no' ? 0 : 1),
         link: `/i/${g.token}`,
       })),
-      claims: event.claims.map((c) => ({ guestName: c.guestName, item: c.item, note: c.note || '', quantity: c.quantity })),
+      claims: event.claims.map((c) => ({
+        guestName: c.guestName, item: c.item, note: c.note || '', quantity: c.quantity,
+      })),
     });
   }
 
   // POST /api/host/:hostKey/guests  -> host adds a guest
   if (method === 'POST' && parts[1] === 'host' && parts[3] === 'guests' && parts.length === 4) {
-    const event = findEventByHostKey(parts[2]);
+    const event = await findEventByHostKey(parts[2]);
     if (!event) return sendError(res, 404, 'Event not found.');
     const body = await readBody(req);
     const name = cleanString(body.name, 80);
     const phone = cleanString(body.phone, 30);
     if (!name) return sendError(res, 400, 'Guest name is required.');
     if (!phone) return sendError(res, 400, 'Guest phone number is required.');
-    const guest = {
-      id: newSecret(6),
-      token: newSecret(18),
-      name,
-      phone,
-      rsvp: null,
-    };
-    event.guests.push(guest);
-    saveData();
-    return sendJson(res, 201, { link: `/i/${guest.token}` });
+    const token = newSecret(18);
+    await pool.query(
+      'insert into guests (id, event_id, token, name, phone) values ($1, $2, $3, $4, $5)',
+      [newSecret(6), event.id, token, name, phone]
+    );
+    return sendJson(res, 201, { link: `/i/${token}` });
   }
 
   // GET /api/invite/:token  -> guest's view of the event
   if (method === 'GET' && parts[1] === 'invite' && parts.length === 3) {
-    const found = findGuestByToken(parts[2]);
+    const found = await findGuestByToken(parts[2]);
     if (!found) return sendError(res, 404, 'This invitation link is not valid.');
     const { event, guest } = found;
     return sendJson(res, 200, {
@@ -233,21 +267,21 @@ async function handleApi(req, res, url) {
 
   // POST /api/invite/:token/rsvp
   if (method === 'POST' && parts[1] === 'invite' && parts[3] === 'rsvp' && parts.length === 4) {
-    const found = findGuestByToken(parts[2]);
+    const found = await findGuestByToken(parts[2]);
     if (!found) return sendError(res, 404, 'This invitation link is not valid.');
     const body = await readBody(req);
     if (!VALID_RSVP.includes(body.status)) return sendError(res, 400, 'Choose yes, maybe, or no.');
-    found.guest.rsvp = body.status;
     // Headcount is how many people this guest is bringing, including themselves.
     // A "no" always counts as zero.
-    found.guest.headcount = body.status === 'no' ? 0 : clampHeadcount(body.headcount);
-    saveData();
-    return sendJson(res, 200, { rsvp: found.guest.rsvp, headcount: found.guest.headcount });
+    const headcount = body.status === 'no' ? 0 : clampHeadcount(body.headcount);
+    await pool.query('update guests set rsvp = $1, headcount = $2 where id = $3',
+      [body.status, headcount, found.guest.id]);
+    return sendJson(res, 200, { rsvp: body.status, headcount });
   }
 
   // POST /api/invite/:token/claims  -> guest signs up for a potluck item
   if (method === 'POST' && parts[1] === 'invite' && parts[3] === 'claims' && parts.length === 4) {
-    const found = findGuestByToken(parts[2]);
+    const found = await findGuestByToken(parts[2]);
     if (!found) return sendError(res, 404, 'This invitation link is not valid.');
     const { event, guest } = found;
     if (!event.potluck) return sendError(res, 400, 'This event does not have a potluck sign-up.');
@@ -257,38 +291,49 @@ async function handleApi(req, res, url) {
     if (!event.allowFreeText && !event.categories.includes(item)) {
       return sendError(res, 400, 'Please choose one of the listed categories.');
     }
-    const claimsInCategory = event.claims.filter((c) => c.item === item).length;
-    if (event.categories.includes(item) && claimsInCategory >= event.maxPerCategory) {
-      return sendError(res, 400, `${item} is full. Please choose another.`);
+    const note = cleanString(body.note, 120);
+    const quantity = Math.max(1, Math.min(Number(body.quantity) || 1, 99));
+    const claimId = newSecret(6);
+
+    // Lock the event row so two guests can't both take the last spot in a category.
+    const client = await pool.connect();
+    try {
+      await client.query('begin');
+      await client.query('select id from events where id = $1 for update', [event.id]);
+      const taken = (await client.query(
+        'select count(*)::int as n from claims where event_id = $1 and item = $2',
+        [event.id, item])).rows[0].n;
+      if (event.categories.includes(item) && taken >= event.maxPerCategory) {
+        await client.query('rollback');
+        return sendError(res, 400, `${item} is full. Please choose another.`);
+      }
+      await client.query(
+        'insert into claims (id, event_id, guest_id, item, note, quantity) values ($1, $2, $3, $4, $5, $6)',
+        [claimId, event.id, guest.id, item, note, quantity]);
+      await client.query('commit');
+    } catch (err) {
+      await client.query('rollback').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
     }
-    const claim = {
-      id: newSecret(6),
-      guestId: guest.id,
-      guestName: guest.name,
-      item,
-      note: cleanString(body.note, 120),
-      quantity: Math.max(1, Math.min(Number(body.quantity) || 1, 99)),
-    };
-    event.claims.push(claim);
-    saveData();
-    return sendJson(res, 201, { id: claim.id });
+    return sendJson(res, 201, { id: claimId });
   }
 
   // DELETE /api/invite/:token/claims/:claimId  -> guest removes their own claim
   if (method === 'DELETE' && parts[1] === 'invite' && parts[3] === 'claims' && parts.length === 5) {
-    const found = findGuestByToken(parts[2]);
+    const found = await findGuestByToken(parts[2]);
     if (!found) return sendError(res, 404, 'This invitation link is not valid.');
-    const { event, guest } = found;
-    const index = event.claims.findIndex((c) => c.id === parts[4] && c.guestId === guest.id);
-    if (index === -1) return sendError(res, 404, 'Claim not found.');
-    event.claims.splice(index, 1);
-    saveData();
+    const removed = await pool.query(
+      'delete from claims where id = $1 and guest_id = $2 returning id',
+      [parts[4], found.guest.id]);
+    if (removed.rowCount === 0) return sendError(res, 404, 'Claim not found.');
     return sendJson(res, 200, { ok: true });
   }
 
   // GET /api/invite/:token/calendar.ics
   if (method === 'GET' && parts[1] === 'invite' && parts[3] === 'calendar.ics') {
-    const found = findGuestByToken(parts[2]);
+    const found = await findGuestByToken(parts[2]);
     if (!found) return sendError(res, 404, 'This invitation link is not valid.');
     const ics = eventToIcs(found.event, found.guest);
     if (!ics) return sendError(res, 400, 'The event date is not valid.');
@@ -355,9 +400,16 @@ const server = http.createServer(async (req, res) => {
 });
 
 if (require.main === module) {
-  server.listen(PORT, () => {
-    console.log(`Potluck prototype running at http://localhost:${PORT}`);
-  });
+  initDb()
+    .then(() => {
+      server.listen(PORT, () => {
+        console.log(`Potluck prototype running at http://localhost:${PORT}`);
+      });
+    })
+    .catch((err) => {
+      console.error('Could not connect to the database. Check DATABASE_URL.', err.message);
+      process.exit(1);
+    });
 }
 
-module.exports = { server, eventToIcs };
+module.exports = { server, pool, initDb, eventToIcs };

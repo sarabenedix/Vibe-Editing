@@ -2,14 +2,12 @@
 // Starts the server on a random port with a throwaway data file and checks the main flows.
 
 const assert = require('assert');
-const os = require('os');
-const path = require('path');
-const fs = require('fs');
 
-const dataFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'potluck-test-')), 'data.json');
-process.env.DATA_FILE = dataFile;
+// Use a test database. It is emptied at the start of every run.
+process.env.DATABASE_URL = process.env.TEST_DATABASE_URL
+  || 'postgres://postgres:test@localhost/potluck_test';
 
-const { server, eventToIcs } = require('./server.js');
+const { server, pool, initDb, eventToIcs } = require('./server.js');
 
 let base;
 
@@ -35,7 +33,11 @@ async function test(name, fn) {
   }
 }
 
-server.listen(0, async () => {
+(async () => {
+  await pool.query('drop table if exists claims, guests, events');
+  await initDb();
+  await new Promise((resolve) => server.listen(0, resolve));
+
   base = `http://localhost:${server.address().port}`;
 
   let hostKey;
@@ -230,10 +232,29 @@ server.listen(0, async () => {
     assert.strictEqual(guest.status, 200);
   });
 
-  await test('data is written to disk', async () => {
-    const saved = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
-    assert.strictEqual(saved.events.length, 1);
-    assert.strictEqual(saved.events[0].guests.length, 3);
+  await test('data is stored in the database', async () => {
+    const rows = (await pool.query('select count(*)::int as n from guests')).rows[0].n;
+    assert.strictEqual(rows, 3);
+  });
+
+  await test('claim limit holds when many guests sign up at once', async () => {
+    // Create a fresh event with a limit of 2, and 6 guests who all try to take the same dish.
+    const created = await call('POST', '/api/events', {
+      title: 'Race test', startsAt: '2030-05-10T18:00:00.000Z', potluck: true,
+      categories: ['Dessert'], allowFreeText: false, maxPerCategory: 2,
+    });
+    const key = created.json.hostKey;
+    const tokens = [];
+    for (let i = 0; i < 6; i++) {
+      const g = await call('POST', `/api/host/${key}/guests`, { name: 'G' + i, phone: '555-02' + i });
+      tokens.push(g.json.link.replace('/i/', ''));
+    }
+    const attempts = await Promise.all(tokens.map((t) =>
+      call('POST', `/api/invite/${t}/claims`, { item: 'Dessert', note: 'Pie' })));
+    const accepted = attempts.filter((r) => r.status === 201).length;
+    assert.strictEqual(accepted, 2, `expected exactly 2 accepted, got ${accepted}`);
+    const host = await call('GET', `/api/host/${key}`);
+    assert.strictEqual(host.json.claims.length, 2);
   });
 
   server.close();
@@ -244,4 +265,5 @@ server.listen(0, async () => {
   }
   console.log(`\n${results.length - failed} passed, ${failed} failed`);
   process.exitCode = failed ? 1 : 0;
-});
+  await pool.end();
+})();

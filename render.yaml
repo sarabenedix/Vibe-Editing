@@ -1,17 +1,18 @@
 # Deployment config for the prototype (Render, or any host that reads render.yaml).
-# The prototype has no packages to install, so there is no build step.
-# Data is stored in a JSON file on the server's disk. It is fine for testing,
-# but it can be lost when the service restarts. Move to a real database before real use.
+# The prototype has no build step. Data is stored in a Postgres database (Supabase),
+# so set DATABASE_URL in the Render dashboard. Do not put the password in this file.
 services:
   - type: web
     name: potluck-prototype
     runtime: node
     plan: free
-    buildCommand: echo "no build step"
+    buildCommand: npm --prefix prototype install
     startCommand: node prototype/server.js
     healthCheckPath: /
     envVars:
       - key: NODE_VERSION
         value: "22"
-      - key: DATA_FILE
-        value: /tmp/potluck-data.json
+      - key: DATABASE_SSL
+        value: "true"
+      - key: DATABASE_URL
+        sync: false

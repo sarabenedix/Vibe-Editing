@@ -1,0 +1,15 @@
+{
+  "name": "potluck-prototype",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Single-host potluck invitation prototype, stored in Postgres (Supabase-compatible)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js && node browser-test.js"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
+}

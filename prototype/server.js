@@ -391,6 +391,19 @@ const server = http.createServer(async (req, res) => {
       return serveFile(res, PAGES[url.pathname], 'text/html; charset=utf-8');
     }
 
+    // Home-screen (installable) files.
+    if (url.pathname === '/manifest.webmanifest') {
+      return serveFile(res, 'manifest.webmanifest', 'application/manifest+json; charset=utf-8');
+    }
+    if (url.pathname === '/sw.js') {
+      return serveFile(res, 'sw.js', 'text/javascript; charset=utf-8');
+    }
+    const icon = url.pathname.match(/^\/icons\/(icon-(?:180|192|512)\.png|icon\.svg)$/);
+    if (icon) {
+      const type = icon[1].endsWith('.svg') ? 'image/svg+xml' : 'image/png';
+      return serveFile(res, path.join('icons', icon[1]), type);
+    }
+
     return sendError(res, 404, 'Not found.');
   } catch (err) {
     const status = err.message === 'Invalid JSON' || err.message === 'Request too large' ? 400 : 500;

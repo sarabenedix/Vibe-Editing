@@ -63,6 +63,17 @@ The database is Supabase. Set it up first:
 
 Supabase's free projects pause after a week without activity, so use Supabase Pro for live events. See the cost table in the planning discussion.
 
+## Add to home screen
+
+Once the site is on an HTTPS address (Render provides one), it can be installed like an app, without the App Store:
+
+- **iPhone (Safari):** open the site, tap the Share button, then **Add to Home Screen**.
+- **Android (Chrome):** open the site, tap the menu (three dots), then **Install app** or **Add to Home screen**.
+
+The installed icon opens the host page, where events are created and managed. Guests don't need to install anything. They open the link in their text message.
+
+The service worker caches only the page files and icons. Invitation details, RSVPs, and sign-ups always come from the server and are never saved on the phone.
+
 ## Limits of this prototype
 
 - Storage is Postgres, which is what Supabase runs. The guest and host access rules are enforced by the server, not by Supabase's public API.

@@ -145,6 +145,18 @@ async function run() {
     await page.close();
   });
 
+  await check('service worker registers so the home-screen version can cache its pages', async () => {
+    const page = await browser.newPage(phone);
+    await page.goto(base + samLink);
+    await page.waitForSelector('#content:not(.hidden)');
+    const registered = await page.evaluate(async () => {
+      const reg = await navigator.serviceWorker.ready;
+      return !!reg.active;
+    });
+    assert.strictEqual(registered, true);
+    await page.close();
+  });
+
   await check('no JavaScript errors on any page', async () => {
     assert.deepStrictEqual(pageErrors, []);
   });

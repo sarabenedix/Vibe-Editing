@@ -220,6 +220,40 @@ async function test(name, fn) {
     assert.ok(ics.includes('LOCATION:Oak\\, St\\; #4'));
   });
 
+  await test('home-screen manifest is served and valid', async () => {
+    const r = await fetch(`${base}/manifest.webmanifest`);
+    assert.strictEqual(r.status, 200);
+    assert.ok(r.headers.get('content-type').startsWith('application/manifest+json'));
+    const manifest = await r.json();
+    assert.strictEqual(manifest.display, 'standalone');
+    assert.ok(manifest.icons.some((i) => i.sizes === '512x512'));
+  });
+
+  await test('service worker is served and never caches the API', async () => {
+    const r = await fetch(`${base}/sw.js`);
+    assert.strictEqual(r.status, 200);
+    const text = await r.text();
+    assert.ok(text.includes("startsWith('/api/')"), 'service worker must skip API requests');
+  });
+
+  await test('home-screen icons are served as images', async () => {
+    for (const name of ['icon-180.png', 'icon-192.png', 'icon-512.png']) {
+      const r = await fetch(`${base}/icons/${name}`);
+      assert.strictEqual(r.status, 200, name);
+      assert.strictEqual(r.headers.get('content-type'), 'image/png');
+    }
+    const missing = await fetch(`${base}/icons/../schema.sql`);
+    assert.notStrictEqual(missing.status, 200);
+  });
+
+  await test('guest and host pages link to the manifest and icons', async () => {
+    for (const url of [`/i/${yesGuest.replace('/i/', '')}`, `/host/${hostKey}`]) {
+      const html = await (await fetch(base + url)).text();
+      assert.ok(html.includes('rel="manifest"'), url);
+      assert.ok(html.includes('apple-touch-icon'), url);
+    }
+  });
+
   await test('pages are marked noindex', async () => {
     const r = await fetch(`${base}/host`);
     assert.strictEqual(r.headers.get('x-robots-tag'), 'noindex, nofollow');

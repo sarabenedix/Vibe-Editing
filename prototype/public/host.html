@@ -4,6 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#c2410c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Potluck">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="apple-touch-icon" href="/icons/icon-180.png">
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
   <title>Host your potluck</title>
   <style>
     :root { --ink: #2b2118; --accent: #c2410c; --muted: #7a6a5c; --line: #eadfd2; --paper: #fff; }
@@ -260,6 +267,11 @@
   } else {
     $('createView').classList.remove('hidden');
     $('c_startsAt').min = new Date().toISOString().slice(0, 16);
+  }
+</script>
+<script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
   }
 </script>
 </body>

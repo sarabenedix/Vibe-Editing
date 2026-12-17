@@ -28,8 +28,26 @@ Set `PORT` or `DATA_FILE` to change the port or where data is stored. Data is sa
 ## Test
 
 ```
-node prototype/test.js
+node prototype/test.js                 # API and privacy checks (23)
+node prototype/browser-test.js         # browser checks of the pages at phone size (7)
 ```
+
+To run the browser checks against a deployed site instead of a local server:
+
+```
+BASE_URL=https://your-site.example node prototype/browser-test.js
+```
+
+## Deploy (for testing on real phones)
+
+`render.yaml` describes the prototype for Render, or any host that reads that file:
+
+1. Create an account at Render and connect the GitHub repository `sarabenedix/vibe-editing`.
+2. Choose "New Blueprint" and select the branch `claude/lucid-ritchie-v9o4t8`. Render reads `render.yaml`.
+3. When the service is live, open its address. Create an event, add yourself as a guest, and test on your phone.
+4. Run `BASE_URL=<that address> node prototype/browser-test.js` to repeat the browser checks against it.
+
+The free tier stores data on the server's disk, which can be erased when the service restarts or sleeps. That's fine for testing, but not for real invitations.
 
 ## Limits of this prototype
 

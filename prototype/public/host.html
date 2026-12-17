@@ -39,6 +39,10 @@
     .share { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 12px; padding: 12px; margin-top: 12px; font-size: 14px; }
     .totals { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 12px; padding: 12px; margin-bottom: 12px; font-size: 15px; }
     .totals strong { font-size: 22px; color: var(--accent); }
+    .counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; }
+    .counts > div { background: #fff; border-radius: 10px; padding: 8px; text-align: center; display: flex; flex-direction: column; }
+    .counts span { font-size: 12px; color: var(--ink); margin-top: 2px; }
+    .counts small { font-size: 11px; color: var(--muted); }
   </style>
 </head>
 <body>
@@ -185,8 +189,12 @@
     const count = (rsvp) => data.guests.filter((g) => g.rsvp === rsvp).length;
     const noReply = data.guests.filter((g) => !g.rsvp).length;
     $('totals').innerHTML = `
-      <div>Plan for <strong>${sum('yes') + sum('maybe')}</strong> people</div>
-      <div class="muted">${sum('yes')} confirmed (${count('yes')} households) · ${sum('maybe')} maybe (${count('maybe')} households) · ${count('no')} declined · ${noReply} no reply yet</div>`;
+      <div class="counts">
+        <div><strong>${sum('yes')}</strong><span>Confirmed people</span><small>${count('yes')} households</small></div>
+        <div><strong>${sum('maybe')}</strong><span>Maybe people</span><small>${count('maybe')} households</small></div>
+        <div><strong>${sum('yes') + sum('maybe')}</strong><span>Total if all maybes come</span><small>plan for this</small></div>
+      </div>
+      <div class="muted">${count('no')} declined · ${noReply} no reply yet</div>`;
 
     $('guests').innerHTML = data.guests.length ? data.guests.map((g) => `
       <div class="guest">

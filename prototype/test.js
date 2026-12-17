@@ -113,6 +113,33 @@ server.listen(0, async () => {
     assert.strictEqual(maybe.json.rsvp, 'maybe');
   });
 
+  await test('headcount: guest sets party size, saved and shown to host', async () => {
+    const token = yesGuest.replace('/i/', '');
+    const r = await call('POST', `/api/invite/${token}/rsvp`, { status: 'yes', headcount: 3 });
+    assert.strictEqual(r.json.headcount, 3);
+    const view = await call('GET', `/api/invite/${token}`);
+    assert.strictEqual(view.json.guest.headcount, 3);
+    const host = await call('GET', `/api/host/${hostKey}`);
+    assert.strictEqual(host.json.guests.find((g) => g.name === 'Sam').headcount, 3);
+  });
+
+  await test('headcount: clamped between 1 and 20, and defaults to 1', async () => {
+    const token = maybeGuest.replace('/i/', '');
+    const high = await call('POST', `/api/invite/${token}/rsvp`, { status: 'maybe', headcount: 500 });
+    assert.strictEqual(high.json.headcount, 20);
+    const low = await call('POST', `/api/invite/${token}/rsvp`, { status: 'maybe', headcount: 0 });
+    assert.strictEqual(low.json.headcount, 1);
+    const missing = await call('POST', `/api/invite/${token}/rsvp`, { status: 'maybe' });
+    assert.strictEqual(missing.json.headcount, 1);
+  });
+
+  await test('headcount: a "no" counts as zero', async () => {
+    const token = otherGuest.replace('/i/', '');
+    const r = await call('POST', `/api/invite/${token}/rsvp`, { status: 'no', headcount: 4 });
+    assert.strictEqual(r.json.headcount, 0);
+    await call('POST', `/api/invite/${token}/rsvp`, { status: 'yes', headcount: 2 });
+  });
+
   await test('potluck: guest can claim a category', async () => {
     const token = yesGuest.replace('/i/', '');
     const r = await call('POST', `/api/invite/${token}/claims`, { item: 'Dessert', note: 'Chocolate chip cookies' });

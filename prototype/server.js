@@ -51,6 +51,12 @@ function findGuestByToken(token) {
 
 const VALID_RSVP = ['yes', 'maybe', 'no'];
 
+function clampHeadcount(value) {
+  const n = Math.floor(Number(value));
+  if (!Number.isFinite(n)) return 1;
+  return Math.max(1, Math.min(n, 20));
+}
+
 function sendJson(res, status, body) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
@@ -178,6 +184,7 @@ async function handleApi(req, res, url) {
         name: g.name,
         phone: g.phone,
         rsvp: g.rsvp,
+        headcount: g.headcount ?? (g.rsvp === 'no' ? 0 : 1),
         link: `/i/${g.token}`,
       })),
       claims: event.claims.map((c) => ({ guestName: c.guestName, item: c.item, note: c.note || '', quantity: c.quantity })),
@@ -212,7 +219,7 @@ async function handleApi(req, res, url) {
     const { event, guest } = found;
     return sendJson(res, 200, {
       event: publicEventView(event),
-      guest: { name: guest.name, rsvp: guest.rsvp },
+      guest: { name: guest.name, rsvp: guest.rsvp, headcount: guest.headcount ?? 1 },
       claims: event.potluck ? event.claims.map((c) => ({
         id: c.id,
         guestName: c.guestName,
@@ -231,8 +238,11 @@ async function handleApi(req, res, url) {
     const body = await readBody(req);
     if (!VALID_RSVP.includes(body.status)) return sendError(res, 400, 'Choose yes, maybe, or no.');
     found.guest.rsvp = body.status;
+    // Headcount is how many people this guest is bringing, including themselves.
+    // A "no" always counts as zero.
+    found.guest.headcount = body.status === 'no' ? 0 : clampHeadcount(body.headcount);
     saveData();
-    return sendJson(res, 200, { rsvp: found.guest.rsvp });
+    return sendJson(res, 200, { rsvp: found.guest.rsvp, headcount: found.guest.headcount });
   }
 
   // POST /api/invite/:token/claims  -> guest signs up for a potluck item

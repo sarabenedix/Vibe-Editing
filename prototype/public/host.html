@@ -37,6 +37,8 @@
     .error { color: #b91c1c; font-size: 14px; min-height: 18px; }
     .hidden { display: none; }
     .share { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 12px; padding: 12px; margin-top: 12px; font-size: 14px; }
+    .totals { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 12px; padding: 12px; margin-bottom: 12px; font-size: 15px; }
+    .totals strong { font-size: 22px; color: var(--accent); }
   </style>
 </head>
 <body>
@@ -88,7 +90,8 @@
 
     <div class="panel">
       <h2>Guests</h2>
-      <p class="muted">Tap <strong>Text</strong> to open your messages with a ready-made invitation for that guest. You send it from your own phone.</p>
+      <div class="totals" id="totals"></div>
+      <p class="muted">Tap <strong>Text invitation</strong> to open your messages with a ready-made invitation for that guest. You send it from your own phone.</p>
       <div id="guests"></div>
     </div>
 
@@ -178,13 +181,20 @@
     $('d_title').textContent = data.event.title;
     $('d_when').textContent = formatWhen(data.event.startsAt);
 
+    const sum = (rsvp) => data.guests.filter((g) => g.rsvp === rsvp).reduce((n, g) => n + (g.headcount || 0), 0);
+    const count = (rsvp) => data.guests.filter((g) => g.rsvp === rsvp).length;
+    const noReply = data.guests.filter((g) => !g.rsvp).length;
+    $('totals').innerHTML = `
+      <div>Plan for <strong>${sum('yes') + sum('maybe')}</strong> people</div>
+      <div class="muted">${sum('yes')} confirmed (${count('yes')} households) · ${sum('maybe')} maybe (${count('maybe')} households) · ${count('no')} declined · ${noReply} no reply yet</div>`;
+
     $('guests').innerHTML = data.guests.length ? data.guests.map((g) => `
       <div class="guest">
         <div class="guest-head">
           <strong>${escapeHtml(g.name)}</strong>
           <span class="pill ${g.rsvp || ''}">${g.rsvp ? escapeHtml(g.rsvp) : 'No reply'}</span>
         </div>
-        <div class="muted">${escapeHtml(g.phone)}</div>
+        <div class="muted">${escapeHtml(g.phone)}${g.rsvp && g.rsvp !== 'no' ? ` · Party of ${g.headcount}` : ''}</div>
         <div class="link">${escapeHtml(inviteUrl(g.link))}</div>
         <div class="guest-actions">
           <a class="btn" href="${escapeHtml(smsHref(g))}">Text invitation</a>

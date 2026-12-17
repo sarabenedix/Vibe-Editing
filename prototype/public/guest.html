@@ -63,7 +63,14 @@
           <button data-rsvp="no">No</button>
         </div>
         <p class="status" id="rsvpStatus"></p>
-        <a class="button hidden" id="calendar" href="#">Add to my calendar</a>
+        <div id="headcountRow" class="hidden" style="margin-top:14px">
+          <label for="headcount" class="status">How many people are coming, including you?</label>
+          <div class="signup-row">
+            <input id="headcount" type="number" min="1" max="20" value="1" style="width:100px">
+            <button type="button" id="saveHeadcount">Save</button>
+          </div>
+        </div>
+        <a class="button hidden" id="calendar" href="#" style="margin-top:14px">Add to my calendar</a>
       </div>
 
       <div class="section hidden" id="potluckSection">
@@ -121,9 +128,15 @@
     document.querySelectorAll('[data-rsvp]').forEach((btn) => {
       btn.classList.toggle('selected', btn.dataset.rsvp === guest.rsvp);
     });
-    $('rsvpStatus').textContent = guest.rsvp ? `You RSVP'd: ${guest.rsvp}` : '';
+    $('rsvpStatus').textContent = guest.rsvp
+      ? (guest.rsvp === 'no' ? "You RSVP'd: no" : `You RSVP'd: ${guest.rsvp}, party of ${guest.headcount}`)
+      : '';
 
-    const showCalendar = guest.rsvp === 'yes' || guest.rsvp === 'maybe';
+    const attending = guest.rsvp === 'yes' || guest.rsvp === 'maybe';
+    $('headcountRow').classList.toggle('hidden', !attending);
+    if (attending) $('headcount').value = guest.headcount;
+
+    const showCalendar = attending;
     $('calendar').classList.toggle('hidden', !showCalendar);
     $('calendar').href = `${API}/calendar.ics`;
 
@@ -203,17 +216,27 @@
     }
   }
 
+  function headcountValue() {
+    const n = Math.floor(Number($('headcount').value));
+    return Number.isFinite(n) ? Math.max(1, Math.min(n, 20)) : 1;
+  }
+
+  async function sendRsvp(status) {
+    try {
+      const result = await api('POST', `${API}/rsvp`, { status, headcount: headcountValue() });
+      state.guest.rsvp = result.rsvp;
+      state.guest.headcount = result.headcount;
+      render();
+    } catch (err) {
+      $('rsvpStatus').textContent = err.message;
+    }
+  }
+
   document.querySelectorAll('[data-rsvp]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      try {
-        const result = await api('POST', `${API}/rsvp`, { status: btn.dataset.rsvp });
-        state.guest.rsvp = result.rsvp;
-        render();
-      } catch (err) {
-        $('rsvpStatus').textContent = err.message;
-      }
-    });
+    btn.addEventListener('click', () => sendRsvp(btn.dataset.rsvp));
   });
+
+  $('saveHeadcount').addEventListener('click', () => sendRsvp(state.guest.rsvp));
 
   refresh().catch(() => {
     $('loading').classList.add('hidden');

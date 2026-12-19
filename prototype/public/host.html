@@ -70,6 +70,10 @@
     <div class="panel">
       <h2>1. What kind of party?</h2>
       <div class="types" id="typePicker"></div>
+      <div id="holidayPicker" class="hidden">
+        <h2 style="margin-top:14px">Which holiday?</h2>
+        <div class="types" id="holidayGrid"></div>
+      </div>
       <div class="preview" id="preview"></div>
     </div>
 
@@ -103,6 +107,10 @@
           <label class="check"><input id="c_thanks" type="checkbox"> Offer thank-you notes after the event</label>
           <p class="muted">You can also add gifts one by one from your dashboard after you create the event.</p>
         </div>
+
+        <h2 style="margin-top:18px">Secret Santa</h2>
+        <label class="check"><input id="c_santa" type="checkbox"> Let guests draw names for a Secret Santa</label>
+        <p class="muted">Once you draw names, each guest sees only their own match on their invitation page.</p>
 
         <p class="muted" style="margin-top:14px">Every party includes RSVP tracking.</p>
         <button type="submit" class="full">Create event</button>
@@ -147,6 +155,13 @@
         <button type="submit" class="full secondary">Add gift</button>
         <p class="error" id="giftError"></p>
       </form>
+    </div>
+
+    <div class="panel hidden" id="santaPanel">
+      <h2>Secret Santa</h2>
+      <div id="santaInfo"></div>
+      <button type="button" class="full" id="santaDraw">Draw names</button>
+      <p class="error" id="santaError"></p>
     </div>
 
     <div class="panel hidden" id="thanksPanel">
@@ -203,9 +218,61 @@
       label: 'Other party', colors: ['#2dd4bf', '#0f766e'],       title: 'Party', message: "You're invited! Hope to see you there.",
       thanks: 'Thank you for coming! It was wonderful to have you there.',
     },
+    holiday: {
+      label: 'Holiday', colors: ['#dc2626', '#166534'], potluck: false,
+      title: 'Holiday Party', message: 'Join us for a festive holiday celebration!',
+      thanks: 'Thank you for celebrating the holidays with us. It was wonderful to have you there.',
+    },
+  };
+
+  // Holiday templates. Each one sets colors, starting wording, dish suggestions, and a thank-you note.
+  const HOLIDAYS = {
+    thanksgiving: {
+      label: 'Thanksgiving', colors: ['#d97706', '#7c2d12'], potluckDefault: true,
+      categories: ['Turkey and mains', 'Sides', 'Pies and desserts', 'Drinks'],
+      title: 'Thanksgiving Dinner', message: 'Give thanks with us! Bring a favorite side or pie to share.',
+      thanks: 'Thank you for sharing Thanksgiving dinner with us. We are so grateful you were there.',
+    },
+    christmas_hanukkah: {
+      label: 'Christmas or Hanukkah', colors: ['#dc2626', '#166534'], potluckDefault: false, categories: [],
+      title: 'Holiday Celebration', message: 'Warm wishes and good company. Come celebrate the season with us!',
+      thanks: 'Thank you for celebrating the season with us. Happy holidays!',
+    },
+    july_4th: {
+      label: 'July 4th', colors: ['#2563eb', '#dc2626'], potluckDefault: true,
+      categories: ['Grilled meats', 'Salads', 'Desserts', 'Drinks'],
+      title: 'Fourth of July Cookout', message: 'Red, white, and blue fun! Bring a dish and stay for the fireworks.',
+      thanks: 'Thank you for celebrating the Fourth with us. It was a great day!',
+    },
+    new_years_eve: {
+      label: "New Year's Eve", colors: ['#1e1b4b', '#eab308'], potluckDefault: false, categories: [],
+      title: "New Year's Eve Party", message: 'Ring in the new year with us! Music, snacks, and a countdown at midnight.',
+      thanks: 'Thank you for ringing in the new year with us. Here is to a great year ahead!',
+    },
+    halloween: {
+      label: 'Halloween', colors: ['#ea580c', '#111827'], potluckDefault: false, categories: [],
+      title: 'Halloween Party', message: 'Costumes encouraged! Come spooky, stay for the treats.',
+      thanks: 'Thank you for coming to our Halloween party! Hope you enjoyed the treats.',
+    },
+    easter: {
+      label: 'Easter', colors: ['#a3e635', '#7c3aed'], potluckDefault: false, categories: [],
+      title: 'Easter Brunch', message: 'Join us for an Easter brunch and an egg hunt!',
+      thanks: 'Thank you for celebrating Easter with us. Happy Easter!',
+    },
+    valentines: {
+      label: "Valentine's Day", colors: ['#e11d48', '#fb7185'], potluckDefault: false, categories: [],
+      title: "Valentine's Party", message: 'Bring your sweetheart or your best friends. Love is in the air!',
+      thanks: 'Thank you for celebrating Valentine\'s Day with us. Sending lots of love!',
+    },
+    other_holiday: {
+      label: 'Other holiday', colors: ['#2dd4bf', '#0f766e'], potluckDefault: false, categories: [],
+      title: 'Holiday Party', message: 'Join us for a holiday celebration!',
+      thanks: 'Thank you for celebrating with us. It was wonderful to have you there.',
+    },
   };
 
   let selectedType = 'potluck';
+  let selectedHoliday = 'thanksgiving';
 
   async function api(method, url, body) {
     const res = await fetch(url, {
@@ -239,28 +306,36 @@
     document.querySelectorAll('[data-type]').forEach((btn) => {
       btn.addEventListener('click', () => selectType(btn.dataset.type, true));
     });
+    $('holidayGrid').innerHTML = Object.entries(HOLIDAYS).map(([key, h]) => `
+      <button type="button" class="type ${key === selectedHoliday ? 'selected' : ''}" data-holiday="${key}">
+        <span class="dot" style="background:linear-gradient(135deg, ${h.colors[0]}, ${h.colors[1]})"></span>
+        ${escapeHtml(h.label)}
+      </button>`).join('');
+    document.querySelectorAll('[data-holiday]').forEach((btn) => {
+      btn.addEventListener('click', () => selectHoliday(btn.dataset.holiday));
+    });
   }
 
-  // Choosing a type shows its template and the options that go with it.
-  // Wording the host has already typed is kept; empty fields get the template's text.
-  function selectType(key, fillDefaults) {
-    const previous = TYPES[selectedType];
-    selectedType = key;
-    const t = TYPES[key];
-    renderTypePicker();
-    if (fillDefaults) {
-      // Replace wording that is empty or is still the previous type's untouched default.
-      const untouched = (value, fallback) => !value || value === fallback;
-      if (untouched($('c_title').value, previous.title)) $('c_title').value = t.title;
-      if (untouched($('c_message').value, previous.message)) $('c_message').value = t.message;
-      const prevCats = (previous.categories || []).join('\n');
-      if (untouched($('c_categories').value.trim(), prevCats)) {
-        $('c_categories').value = (t.categories || []).join('\n');
-      }
-      // Potluck sign-up is on by default for food types, and off for others. The host can change it.
-      $('c_potluck').checked = !!t.potluckDefault;
-      $('potluckOptions').classList.toggle('hidden', !$('c_potluck').checked);
+  // The template that applies right now: a holiday's, or the party type's.
+  function currentTemplate() {
+    return selectedType === 'holiday' ? HOLIDAYS[selectedHoliday] : TYPES[selectedType];
+  }
+
+  // Replace wording that is empty or is still the previous template's untouched default.
+  function applyTemplate(previous, next) {
+    const untouched = (value, fallback) => !value || value === fallback;
+    if (untouched($('c_title').value, previous.title)) $('c_title').value = next.title;
+    if (untouched($('c_message').value, previous.message)) $('c_message').value = next.message;
+    const prevCats = (previous.categories || []).join('\n');
+    if (untouched($('c_categories').value.trim(), prevCats)) {
+      $('c_categories').value = (next.categories || []).join('\n');
     }
+    $('c_potluck').checked = !!next.potluckDefault;
+    $('potluckOptions').classList.toggle('hidden', !$('c_potluck').checked);
+  }
+
+  function refreshPreview() {
+    const t = currentTemplate();
     $('preview').innerHTML = `
       <div class="hero" style="--c1:${t.colors[0]};--c2:${t.colors[1]}">
         <strong>${escapeHtml($('c_title').value || t.title)}</strong>
@@ -269,8 +344,26 @@
       <div class="body">${escapeHtml($('c_message').value || t.message)}</div>`;
   }
 
-  $('c_title').addEventListener('input', () => selectType(selectedType, false));
-  $('c_message').addEventListener('input', () => selectType(selectedType, false));
+  // Choosing a party type shows its template. Choosing Holiday also asks which holiday.
+  function selectType(key, fillDefaults) {
+    const previous = currentTemplate();
+    selectedType = key;
+    $('holidayPicker').classList.toggle('hidden', key !== 'holiday');
+    renderTypePicker();
+    if (fillDefaults) applyTemplate(previous, currentTemplate());
+    refreshPreview();
+  }
+
+  function selectHoliday(key) {
+    const previous = currentTemplate();
+    selectedHoliday = key;
+    renderTypePicker();
+    applyTemplate(previous, currentTemplate());
+    refreshPreview();
+  }
+
+  $('c_title').addEventListener('input', refreshPreview);
+  $('c_message').addEventListener('input', refreshPreview);
   $('c_potluck').addEventListener('change', () => {
     $('potluckOptions').classList.toggle('hidden', !$('c_potluck').checked);
   });
@@ -287,6 +380,8 @@
     try {
       const result = await api('POST', '/api/events', {
         partyType: selectedType,
+        holiday: selectedType === 'holiday' ? selectedHoliday : '',
+        secretSanta: $('c_santa').checked,
         title: $('c_title').value,
         hostName: $('c_hostName').value,
         startsAt: new Date($('c_startsAt').value).toISOString(),
@@ -308,6 +403,11 @@
 
   // ----- dashboard view -----
 
+  // The wording for a saved event: its holiday if it has one, otherwise its party type.
+  function templateFor(event) {
+    return HOLIDAYS[event.holiday] || TYPES[event.partyType] || TYPES.other;
+  }
+
   function inviteUrl(link) {
     return location.origin + link;
   }
@@ -321,7 +421,7 @@
   }
 
   function thanksText(guest) {
-    const t = TYPES[data.event.partyType] || TYPES.other;
+    const t = templateFor(data.event);
     const sign = data.event.hostName ? ` — ${data.event.hostName}` : '';
     return `Hi ${guest.name}! ${t.thanks}${sign}`;
   }
@@ -332,7 +432,7 @@
   }
 
   function renderDashboard() {
-    const t = TYPES[data.event.partyType] || TYPES.other;
+    const t = templateFor(data.event);
     document.documentElement.style.setProperty('--accent', t.colors[1]);
     $('d_title').textContent = data.event.title;
     $('d_when').textContent = `${t.label}${data.event.startsAt ? ' · ' + formatWhen(data.event.startsAt) : ''}`;
@@ -385,6 +485,16 @@
         </div>`).join('') : '<p class="muted">No gifts yet.</p>';
     }
 
+    // Secret Santa
+    $('santaPanel').classList.toggle('hidden', !data.secretSanta.enabled);
+    if (data.secretSanta.enabled) {
+      const sa = data.secretSanta;
+      $('santaInfo').innerHTML = sa.drawn
+        ? `<p>Names are drawn for <strong>${sa.participants}</strong> guests. Each guest sees only their own match on their invitation page. You can't see who matched whom.</p>`
+        : `<p>Draw names once everyone has answered. Needs at least three guests who said yes or maybe: <strong>${sa.participants}</strong> so far.</p>`;
+      $('santaDraw').classList.toggle('hidden', sa.drawn);
+    }
+
     // Thank-you notes
     $('thanksPanel').classList.toggle('hidden', !data.event.thankYouEnabled);
     if (data.event.thankYouEnabled) {
@@ -419,6 +529,17 @@
       document.body.insertAdjacentHTML('beforeend', '<main><p class="error">This host link is not valid.</p></main>');
     }
   }
+
+  $('santaDraw').addEventListener('click', async () => {
+    $('santaError').textContent = '';
+    if (!confirm('Draw names now? This can only be done once.')) return;
+    try {
+      await api('POST', `/api/host/${encodeURIComponent(hostKey)}/secret-santa/draw`);
+      await reload();
+    } catch (err) {
+      $('santaError').textContent = err.message;
+    }
+  });
 
   async function reload() {
     data = await api('GET', `/api/host/${encodeURIComponent(hostKey)}`);

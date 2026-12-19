@@ -85,6 +85,11 @@
         <a class="button hidden" id="calendar" href="#" style="margin-top:14px">Add to my calendar</a>
       </div>
 
+      <div class="section hidden" id="santaSection">
+        <h2>Secret Santa</h2>
+        <p id="santaMessage" class="detail"></p>
+      </div>
+
       <div class="section hidden" id="registrySection">
         <h2>Gift registry</h2>
         <p class="status" id="registryNote"></p>
@@ -118,6 +123,17 @@
     baby_shower: ['#7dd3fc', '#0369a1'],
     bridal_shower: ['#f9a8d4', '#be185d'],
     other: ['#2dd4bf', '#0f766e'],
+    holiday: ['#dc2626', '#166534'],
+  };
+  const HOLIDAY_THEMES = {
+    thanksgiving: ['#d97706', '#7c2d12'],
+    christmas_hanukkah: ['#dc2626', '#166534'],
+    july_4th: ['#2563eb', '#dc2626'],
+    new_years_eve: ['#1e1b4b', '#eab308'],
+    halloween: ['#ea580c', '#111827'],
+    easter: ['#a3e635', '#7c3aed'],
+    valentines: ['#e11d48', '#fb7185'],
+    other_holiday: ['#2dd4bf', '#0f766e'],
   };
 
   function escapeHtml(s) {
@@ -172,14 +188,33 @@
     $('calendar').classList.toggle('hidden', !showCalendar);
     $('calendar').href = `${API}/calendar.ics`;
 
-    const [c1, c2] = THEMES[event.partyType] || THEMES.other;
+    const [c1, c2] = (event.holiday && HOLIDAY_THEMES[event.holiday]) || THEMES[event.partyType] || THEMES.other;
     document.documentElement.style.setProperty('--hero1', c1);
     document.documentElement.style.setProperty('--hero2', c2);
     document.documentElement.style.setProperty('--accent', c2);
 
+    renderSecretSanta();
     $('potluckSection').classList.toggle('hidden', !event.potluck);
     if (event.potluck) renderCategories();
     renderGifts();
+  }
+
+  // Secret Santa: each guest sees only their own match, by the name the host entered.
+  function renderSecretSanta() {
+    const { event, guest, secretSanta } = state;
+    $('santaSection').classList.toggle('hidden', !event.secretSantaEnabled);
+    if (!event.secretSantaEnabled) return;
+    let message;
+    if (!secretSanta.participating) {
+      message = 'Secret Santa is for guests who are coming. Say yes or maybe to take part.';
+    } else if (!secretSanta.drawn) {
+      message = "Names haven't been drawn yet. Check back after the host draws names.";
+    } else if (secretSanta.recipientName) {
+      message = `Your Secret Santa match is ${secretSanta.recipientName}. Keep it secret!`;
+    } else {
+      message = 'Names have been drawn, but you were not matched this time.';
+    }
+    $('santaMessage').textContent = message;
   }
 
   // Gift registry: anyone with the link can claim an open gift. Other guests see it as

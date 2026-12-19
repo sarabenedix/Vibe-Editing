@@ -36,8 +36,8 @@ DATABASE_URL=postgres://localhost/potluck node prototype/server.js
 ## Test
 
 ```
-node prototype/test.js                 # API, privacy, registry, and concurrency checks (34)
-node prototype/browser-test.js         # browser checks of the pages at phone size (11)
+node prototype/test.js                 # API, privacy, registry, holiday, Secret Santa, and concurrency checks (37)
+node prototype/browser-test.js         # browser checks of the pages at phone size (13)
 ```
 
 To run the browser checks against a deployed site instead of a local server:
@@ -53,6 +53,8 @@ BASE_URL=https://your-site.example node prototype/browser-test.js
 - RSVP tracking is included for every type.
 - A **gift registry** can be turned on for any type. Hosts can link a store registry, or add gifts one by one. Guests claim a gift without logging in, and other guests see it as claimed but not by whom.
 - **Thank-you notes** are offered under the gift registry. The host sends each one from their own phone.
+- **Holiday** is a party type with its own templates: Thanksgiving, Christmas or Hanukkah, July 4th, New Year's Eve, Halloween, Easter, Valentine's Day, and other holiday.
+- **Secret Santa** is optional for any type. The host draws names once, with at least three guests who said yes or maybe. Each guest sees only their own match on their invitation page. The host can't see who matched whom.
 - Photo sharing is planned but not built yet (see `PLAN.md`, item 42).
 
 ## Deploy (for testing on real phones)

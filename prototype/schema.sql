@@ -62,3 +62,8 @@ create table if not exists gifts (
 );
 create index if not exists gifts_event_idx on gifts(event_id);
 alter table gifts enable row level security;
+
+-- Holidays and Secret Santa (added after the party types).
+alter table events add column if not exists holiday text not null default '';
+alter table events add column if not exists secret_santa_enabled boolean not null default false;
+alter table guests add column if not exists santa_recipient_id text references guests(id) on delete set null;

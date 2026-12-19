@@ -53,12 +53,15 @@ async function loadEvent(db, eventId) {
     allowFreeText: e.allow_free_text,
     maxPerCategory: e.max_per_category,
     partyType: e.party_type,
+    holiday: e.holiday,
+    secretSantaEnabled: e.secret_santa_enabled,
     registryEnabled: e.registry_enabled,
     registryUrl: e.registry_url,
     thankYouEnabled: e.thank_you_enabled,
     gifts: gifts.map((g) => ({ id: g.id, name: g.name, url: g.url, claimedBy: g.claimed_by })),
     guests: guests.map((g) => ({
       id: g.id, token: g.token, name: g.name, phone: g.phone, rsvp: g.rsvp, headcount: g.headcount,
+      santaRecipientId: g.santa_recipient_id,
     })),
     claims: claims.map((c) => ({
       id: c.id, guestId: c.guest_id, guestName: '', item: c.item, note: c.note, quantity: c.quantity,
@@ -103,6 +106,19 @@ const PARTY_TYPES = {
   baby_shower: { label: 'Baby shower', categories: [] },
   bridal_shower: { label: 'Bridal shower', categories: [] },
   other: { label: 'Other party', categories: [] },
+  holiday: { label: 'Holiday', categories: [] },
+};
+
+// Holiday templates, used when the party type is "holiday".
+const HOLIDAYS = {
+  thanksgiving: { label: 'Thanksgiving', categories: ['Turkey and mains', 'Sides', 'Pies and desserts', 'Drinks'] },
+  christmas_hanukkah: { label: 'Christmas or Hanukkah', categories: [] },
+  july_4th: { label: 'July 4th', categories: ['Grilled meats', 'Salads', 'Desserts', 'Drinks'] },
+  new_years_eve: { label: "New Year's Eve", categories: [] },
+  halloween: { label: 'Halloween', categories: [] },
+  easter: { label: 'Easter', categories: [] },
+  valentines: { label: "Valentine's Day", categories: [] },
+  other_holiday: { label: 'Other holiday', categories: [] },
 };
 const MAX_GIFTS = 100;
 
@@ -170,6 +186,8 @@ function publicEventView(event) {
     allowFreeText: event.allowFreeText,
     maxPerCategory: event.maxPerCategory,
     partyType: event.partyType,
+    holiday: event.holiday,
+    secretSantaEnabled: event.secretSantaEnabled,
     registryEnabled: event.registryEnabled,
     registryUrl: event.registryUrl,
   };
@@ -215,18 +233,22 @@ async function handleApi(req, res, url) {
     const partyType = Object.prototype.hasOwnProperty.call(PARTY_TYPES, body.partyType)
       ? body.partyType : 'other';
     const typeInfo = PARTY_TYPES[partyType];
+    const holiday = partyType === 'holiday' && Object.prototype.hasOwnProperty.call(HOLIDAYS, body.holiday)
+      ? body.holiday : (partyType === 'holiday' ? 'other_holiday' : '');
+    const holidayInfo = HOLIDAYS[holiday];
     const potluck = body.potluck === true;
     let categories = Array.isArray(body.categories)
       ? body.categories.map((c) => cleanString(c, 60)).filter(Boolean).slice(0, 20)
       : [];
-    if (potluck && categories.length === 0) categories = typeInfo.categories;
+    if (potluck && categories.length === 0) categories = holidayInfo ? holidayInfo.categories : typeInfo.categories;
     const id = newSecret(9);
     const hostKey = newSecret(24);
     await pool.query(
       `insert into events (id, host_key, title, host_name, starts_at, location, message,
                            potluck, categories, allow_free_text, max_per_category,
-                           party_type, registry_enabled, registry_url, thank_you_enabled)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+                           party_type, registry_enabled, registry_url, thank_you_enabled,
+                           holiday, secret_santa_enabled)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
       [
         id,
         hostKey,
@@ -243,6 +265,8 @@ async function handleApi(req, res, url) {
         body.registryEnabled === true,
         cleanUrl(body.registryUrl),
         body.thankYouEnabled === true,
+        holiday,
+        body.secretSanta === true,
       ]
     );
     return sendJson(res, 201, { hostKey });
@@ -265,6 +289,11 @@ async function handleApi(req, res, url) {
       claims: event.claims.map((c) => ({
         guestName: c.guestName, item: c.item, note: c.note || '', quantity: c.quantity,
       })),
+      secretSanta: {
+        enabled: event.secretSantaEnabled,
+        drawn: event.guests.some((g) => g.santaRecipientId),
+        participants: event.guests.filter((g) => g.rsvp === 'yes' || g.rsvp === 'maybe').length,
+      },
       // The host sees whether each gift is claimed, never who claimed it.
       gifts: event.gifts.map((g) => ({ id: g.id, name: g.name, url: g.url, claimed: !!g.claimedBy })),
     });
@@ -295,6 +324,17 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, {
       event: publicEventView(event),
       guest: { name: guest.name, rsvp: guest.rsvp, headcount: guest.headcount ?? 1 },
+      secretSanta: {
+        enabled: event.secretSantaEnabled,
+        drawn: event.guests.some((g) => g.santaRecipientId),
+        participating: guest.rsvp === 'yes' || guest.rsvp === 'maybe',
+        // Only this guest's own match is shown: the name the host entered, never contact details.
+        recipientName: (() => {
+          if (!guest.santaRecipientId) return null;
+          const match = event.guests.find((g) => g.id === guest.santaRecipientId);
+          return match ? match.name : null;
+        })(),
+      },
       gifts: event.registryEnabled ? event.gifts.map((g) => ({
         id: g.id,
         name: g.name,
@@ -377,6 +417,49 @@ async function handleApi(req, res, url) {
       [parts[4], found.guest.id]);
     if (removed.rowCount === 0) return sendError(res, 404, 'Claim not found.');
     return sendJson(res, 200, { ok: true });
+  }
+
+  // POST /api/host/:hostKey/secret-santa/draw  -> host draws names, once
+  if (method === 'POST' && parts[1] === 'host' && parts[3] === 'secret-santa' && parts[4] === 'draw' && parts.length === 5) {
+    const event = await findEventByHostKey(parts[2]);
+    if (!event) return sendError(res, 404, 'Event not found.');
+    if (!event.secretSantaEnabled) return sendError(res, 400, 'This event does not have Secret Santa.');
+    const client = await pool.connect();
+    try {
+      await client.query('begin');
+      // Lock the event so the draw can't run twice at once.
+      await client.query('select id from events where id = $1 for update', [event.id]);
+      const existing = (await client.query(
+        'select count(*)::int as n from guests where event_id = $1 and santa_recipient_id is not null',
+        [event.id])).rows[0].n;
+      if (existing > 0) {
+        await client.query('rollback');
+        return sendError(res, 409, 'Names have already been drawn.');
+      }
+      const people = (await client.query(
+        "select id from guests where event_id = $1 and rsvp in ('yes', 'maybe')", [event.id])).rows.map((r) => r.id);
+      if (people.length < 3) {
+        await client.query('rollback');
+        return sendError(res, 400, 'At least three guests need to RSVP yes or maybe to draw names.');
+      }
+      // Shuffle, then give each person the next one in the order. That makes a single loop,
+      // so nobody gets themselves and everybody gives and receives exactly one gift.
+      for (let i = people.length - 1; i > 0; i--) {
+        const j = crypto.randomInt(i + 1);
+        [people[i], people[j]] = [people[j], people[i]];
+      }
+      for (let i = 0; i < people.length; i++) {
+        await client.query('update guests set santa_recipient_id = $1 where id = $2',
+          [people[(i + 1) % people.length], people[i]]);
+      }
+      await client.query('commit');
+      return sendJson(res, 200, { drawn: true, participants: people.length });
+    } catch (err) {
+      await client.query('rollback').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 
   // POST /api/host/:hostKey/gifts  -> host adds a gift to the registry

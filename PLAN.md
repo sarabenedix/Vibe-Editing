@@ -73,6 +73,13 @@ A web-based invitation platform for hosting potlucks and other events. Hosts cre
 40. Gift registry is available for every type. Hosts can link a store registry or add gifts one by one. Guests claim a gift without logging in. Other guests see it as claimed, never by whom. The host sees claimed status, not names.
 41. Thank-you notes are offered under the gift registry. The host sends each one from their own phone, as with invitations. Platform-sent thank-you notes come later, with the texting or email work in item 32 and the privacy work in items 27–28.
 
+## Holidays and Secret Santa
+
+43. Holiday is a party type with its own templates: Thanksgiving, Christmas or Hanukkah, July 4th, New Year's Eve, Halloween, Easter, Valentine's Day, and other holiday. Each one sets colors, wording, and a thank-you note. Thanksgiving and July 4th suggest dish categories.
+44. Potluck sign-up, RSVP tracking, gift registry, and thank-you notes are available for holidays, like every other type.
+45. Secret Santa (optional, any type). Once at least three guests have said yes or maybe, the host draws names once. The draw is a single loop, so nobody gets themselves and everyone gives and receives exactly one gift. Each guest sees only their own match, by the name the host entered, on their invitation page. The host sees that the draw happened and how many took part, but not who matched whom.
+46. Secret Santa matches are shown on the invitation page, not texted. Sending them by text or email comes later, with the texting work in item 32.
+
 ## Photo sharing (planned, not built)
 
 42. Guests and hosts can upload photos from the event and download them. This needs file storage (Supabase Storage), per-event access rules so only invited people see the photos, limits on file size and count, and a way to report or remove inappropriate photos. It is a separate phase after the party types and registry are tested.

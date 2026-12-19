@@ -202,6 +202,52 @@ async function run() {
     await page.close();
   });
 
+  await check('create page: choosing Holiday shows holiday templates, and Thanksgiving fills its wording', async () => {
+    const page = await browser.newPage(phone);
+    await page.goto(base + '/');
+    await page.waitForSelector('#createView:not(.hidden)');
+    assert.strictEqual(await page.isVisible('#holidayPicker'), false);
+    await page.click('[data-type="holiday"]');
+    assert.strictEqual(await page.isVisible('#holidayPicker'), true, 'holiday chooser appears');
+    await page.click('[data-holiday="thanksgiving"]');
+    assert.strictEqual(await page.inputValue('#c_title'), 'Thanksgiving Dinner');
+    assert.strictEqual(await page.isChecked('#c_potluck'), true, 'Thanksgiving turns potluck on by default');
+    await page.close();
+  });
+
+  await check('secret santa: the host draws names and a guest sees only their own match', async () => {
+    const event = await api(base, 'POST', '/api/events', {
+      title: 'Secret Santa Check', partyType: 'holiday', holiday: 'christmas_hanukkah', secretSanta: true,
+      startsAt: '2030-12-20T18:00:00.000Z',
+    });
+    const names = ['Ivy', 'Jon', 'Kai'];
+    const links = [];
+    for (let i = 0; i < names.length; i++) {
+      const g = await api(base, 'POST', `/api/host/${event.hostKey}/guests`, { name: names[i], phone: '555-09' + i });
+      links.push(g.link);
+      await api(base, 'POST', `/api/invite/${g.link.replace('/i/', '')}/rsvp`, { status: 'yes' });
+    }
+    const host = await browser.newPage(phone);
+    host.on('dialog', (d) => d.accept());
+    await host.goto(`${base}/host/${event.hostKey}`);
+    await host.waitForSelector('#santaDraw:not(.hidden)');
+    await host.click('#santaDraw');
+    await host.waitForFunction(() => document.getElementById('santaInfo').textContent.includes('drawn'));
+    const hostText = await host.textContent('#santaInfo');
+    assert.ok(!names.some((n) => hostText.includes(n)), 'host must not see any names in the match');
+    await host.close();
+
+    const page = await browser.newPage(phone);
+    await page.goto(base + links[0]);
+    await page.waitForSelector('#santaSection:not(.hidden)');
+    const message = await page.textContent('#santaMessage');
+    assert.ok(message.startsWith('Your Secret Santa match is '), message);
+    const match = message.replace('Your Secret Santa match is ', '').replace('. Keep it secret!', '');
+    assert.ok(names.includes(match) && match !== names[0], 'match should be another guest');
+    if (screenshots) await page.screenshot({ path: path.join(screenshots, 'secret-santa-guest.png'), fullPage: true });
+    await page.close();
+  });
+
   await check('no JavaScript errors on any page', async () => {
     assert.deepStrictEqual(pageErrors, []);
   });

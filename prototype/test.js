@@ -198,6 +198,67 @@ async function test(name, fn) {
     assert.strictEqual(winners, 1, `expected one winner, got ${winners}`);
   });
 
+  await test('holiday: a holiday template is stored, and unknown holidays become other', async () => {
+    const r = await call('POST', '/api/events', { title: 'Turkey day', partyType: 'holiday', holiday: 'thanksgiving', potluck: true });
+    const h = await call('GET', `/api/host/${r.json.hostKey}`);
+    assert.strictEqual(h.json.event.partyType, 'holiday');
+    assert.strictEqual(h.json.event.holiday, 'thanksgiving');
+    assert.ok(h.json.event.categories.includes('Sides'), 'Thanksgiving should suggest its dish categories');
+    const u = await call('POST', '/api/events', { title: 'x', partyType: 'holiday', holiday: 'groundhog' });
+    const uh = await call('GET', `/api/host/${u.json.hostKey}`);
+    assert.strictEqual(uh.json.event.holiday, 'other_holiday');
+  });
+
+  await test('secret santa: needs three people who said yes or maybe before names can be drawn', async () => {
+    const r = await call('POST', '/api/events', { title: 'Holiday gift swap', partyType: 'holiday', holiday: 'christmas_hanukkah', secretSanta: true });
+    const key = r.json.hostKey;
+    const t = [];
+    for (let i = 0; i < 2; i++) t.push((await call('POST', `/api/host/${key}/guests`, { name: 'S' + i, phone: '555-07' + i })).json.link.replace('/i/', ''));
+    await call('POST', `/api/invite/${t[0]}/rsvp`, { status: 'yes' });
+    await call('POST', `/api/invite/${t[1]}/rsvp`, { status: 'yes' });
+    const early = await call('POST', `/api/host/${key}/secret-santa/draw`);
+    assert.strictEqual(early.status, 400);
+  });
+
+  await test('secret santa: a full draw gives everyone one match, never themselves, and stays private', async () => {
+    const r = await call('POST', '/api/events', { title: 'Office swap', partyType: 'holiday', holiday: 'christmas_hanukkah', secretSanta: true });
+    const key = r.json.hostKey;
+    const names = ['Ava', 'Bo', 'Cy', 'Dee', 'Eli'];
+    const tokens = [];
+    for (let i = 0; i < names.length; i++) {
+      tokens.push((await call('POST', `/api/host/${key}/guests`, { name: names[i], phone: '555-08' + i })).json.link.replace('/i/', ''));
+    }
+    for (const t of tokens) await call('POST', `/api/invite/${t}/rsvp`, { status: 'yes' });
+    const no = (await call('POST', `/api/host/${key}/guests`, { name: 'Fay', phone: '555-0899' })).json.link.replace('/i/', '');
+    await call('POST', `/api/invite/${no}/rsvp`, { status: 'no' });
+
+    const draw = await call('POST', `/api/host/${key}/secret-santa/draw`);
+    assert.strictEqual(draw.status, 200);
+    assert.strictEqual(draw.json.participants, 5);
+    const again = await call('POST', `/api/host/${key}/secret-santa/draw`);
+    assert.strictEqual(again.status, 409, 'names can only be drawn once');
+
+    const matches = [];
+    for (let i = 0; i < names.length; i++) {
+      const view = (await call('GET', `/api/invite/${tokens[i]}`)).json;
+      assert.ok(view.secretSanta.drawn);
+      assert.ok(view.secretSanta.recipientName, 'every participant should get a match');
+      assert.notStrictEqual(view.secretSanta.recipientName, names[i], 'nobody gets themselves');
+      assert.ok(!JSON.stringify(view).includes('555-08'), 'guest view must not show phone numbers');
+      matches.push(view.secretSanta.recipientName);
+    }
+    assert.deepStrictEqual([...matches].sort(), [...names].sort(), 'each person is matched exactly once');
+
+    const noView = (await call('GET', `/api/invite/${no}`)).json;
+    assert.strictEqual(noView.secretSanta.recipientName, null, 'guests who declined get no match');
+    assert.strictEqual(noView.secretSanta.participating, false);
+
+    const hostView = (await call('GET', `/api/host/${key}`)).json;
+    assert.strictEqual(hostView.secretSanta.drawn, true);
+    assert.strictEqual(hostView.secretSanta.participants, 5);
+    assert.ok(!JSON.stringify(hostView).includes('recipient'), 'the host must not see who matched whom');
+  });
+
   await test('headcount: guest sets party size, saved and shown to host', async () => {
     const token = yesGuest.replace('/i/', '');
     const r = await call('POST', `/api/invite/${token}/rsvp`, { status: 'yes', headcount: 3 });

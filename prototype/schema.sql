@@ -45,3 +45,20 @@ create index if not exists claims_event_idx on claims(event_id);
 alter table events enable row level security;
 alter table guests enable row level security;
 alter table claims enable row level security;
+
+-- Party types, gift registry, and thank-you notes (added after the first version).
+alter table events add column if not exists party_type text not null default 'other';
+alter table events add column if not exists registry_enabled boolean not null default false;
+alter table events add column if not exists registry_url text not null default '';
+alter table events add column if not exists thank_you_enabled boolean not null default false;
+
+create table if not exists gifts (
+  id         text primary key,
+  event_id   text not null references events(id) on delete cascade,
+  name       text not null,
+  url        text not null default '',
+  claimed_by text references guests(id) on delete set null,
+  created_at timestamptz not null default now()
+);
+create index if not exists gifts_event_idx on gifts(event_id);
+alter table gifts enable row level security;

@@ -17,7 +17,12 @@
     * { box-sizing: border-box; }
     body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #f4ece1; color: var(--ink); }
     .card { max-width: 480px; margin: 24px auto; background: var(--paper); border-radius: 20px; overflow: hidden; box-shadow: 0 10px 30px rgba(60,40,20,.15); }
-    .hero { background: linear-gradient(135deg, #f59e0b, #c2410c); color: #fff; padding: 32px 24px; text-align: center; }
+    .hero { background: linear-gradient(135deg, var(--hero1, #f59e0b), var(--hero2, #c2410c)); color: #fff; padding: 32px 24px; text-align: center; }
+    .gift { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px dashed var(--line); }
+    .gift:last-child { border-bottom: none; }
+    .gift small { color: var(--muted); }
+    .gift a { color: var(--accent); }
+    .gift button { flex: none; width: auto; padding: 6px 12px; font-size: 13px; }
     .hero h1 { margin: 0 0 8px; font-size: 28px; line-height: 1.2; }
     .hero p { margin: 0; opacity: .95; }
     .section { padding: 20px 24px; border-top: 1px solid var(--line); }
@@ -80,6 +85,14 @@
         <a class="button hidden" id="calendar" href="#" style="margin-top:14px">Add to my calendar</a>
       </div>
 
+      <div class="section hidden" id="registrySection">
+        <h2>Gift registry</h2>
+        <p class="status" id="registryNote"></p>
+        <div id="gifts"></div>
+        <a class="button hidden" id="registryLink" href="#" target="_blank" rel="noopener" style="margin-top:12px">View the full registry</a>
+        <p class="error" id="giftError"></p>
+      </div>
+
       <div class="section hidden" id="potluckSection">
         <h2>What are you bringing?</h2>
         <p class="status">Pick a category, then describe your dish, for example "chocolate chip cookies".</p>
@@ -95,6 +108,17 @@
   let state = null;
 
   const $ = (id) => document.getElementById(id);
+
+  // Colors for each party type. The host's chosen type sets the invitation's look.
+  const THEMES = {
+    potluck: ['#f59e0b', '#c2410c'],
+    barbecue: ['#fb923c', '#9a3412'],
+    wedding: ['#d6c3a5', '#6b5b4b'],
+    birthday: ['#a855f7', '#db2777'],
+    baby_shower: ['#7dd3fc', '#0369a1'],
+    bridal_shower: ['#f9a8d4', '#be185d'],
+    other: ['#2dd4bf', '#0f766e'],
+  };
 
   function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -148,8 +172,54 @@
     $('calendar').classList.toggle('hidden', !showCalendar);
     $('calendar').href = `${API}/calendar.ics`;
 
+    const [c1, c2] = THEMES[event.partyType] || THEMES.other;
+    document.documentElement.style.setProperty('--hero1', c1);
+    document.documentElement.style.setProperty('--hero2', c2);
+    document.documentElement.style.setProperty('--accent', c2);
+
     $('potluckSection').classList.toggle('hidden', !event.potluck);
     if (event.potluck) renderCategories();
+    renderGifts();
+  }
+
+  // Gift registry: anyone with the link can claim an open gift. Other guests see it as
+  // claimed, but never who claimed it.
+  function renderGifts() {
+    const { event, gifts } = state;
+    $('registrySection').classList.toggle('hidden', !event.registryEnabled);
+    if (!event.registryEnabled) return;
+    $('registryNote').textContent = 'Choose a gift to bring. Once you claim it, others will see it is taken.';
+    $('gifts').innerHTML = gifts.length ? gifts.map((g) => {
+      const status = g.mine ? "You're bringing this" : g.claimed ? 'Already claimed' : 'Available';
+      const action = g.mine
+        ? `<button class="secondary" data-release="${escapeHtml(g.id)}">Release</button>`
+        : g.claimed ? '' : `<button data-claim="${escapeHtml(g.id)}">I'll bring this</button>`;
+      const name = g.url
+        ? `<a href="${escapeHtml(g.url)}" target="_blank" rel="noopener">${escapeHtml(g.name)}</a>`
+        : escapeHtml(g.name);
+      return `<div class="gift"><div><strong>${name}</strong><br><small>${status}</small></div>${action}</div>`;
+    }).join('') : '<p class="status">No gifts listed yet.</p>';
+    if (event.registryUrl) {
+      $('registryLink').href = event.registryUrl;
+      $('registryLink').classList.remove('hidden');
+    }
+    document.querySelectorAll('[data-claim]').forEach((btn) => {
+      btn.addEventListener('click', () => giftAction(`${API}/gifts/${encodeURIComponent(btn.dataset.claim)}/claim`, 'POST'));
+    });
+    document.querySelectorAll('[data-release]').forEach((btn) => {
+      btn.addEventListener('click', () => giftAction(`${API}/gifts/${encodeURIComponent(btn.dataset.release)}/claim`, 'DELETE'));
+    });
+  }
+
+  async function giftAction(url, method) {
+    $('giftError').textContent = '';
+    try {
+      await api(method, url);
+      await refresh();
+    } catch (err) {
+      $('giftError').textContent = err.message;
+      await refresh().catch(() => {});
+    }
   }
 
   // One row per category: its existing sign-ups, then a description box and Sign up button.

@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <link rel="manifest" href="/manifest.webmanifest">
+  <title>PartyGram: host an event</title>
   <meta name="theme-color" content="#c2410c">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="PartyGram">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/icons/icon-180.png">
   <link rel="icon" href="/icons/icon-192.png" type="image/png">
-  <title>PartyGram: host an event</title>
   <style>
     :root { --ink: #2b2118; --accent: #c2410c; --muted: #7a6a5c; --line: #eadfd2; --paper: #fff; }
     * { box-sizing: border-box; }
@@ -27,6 +27,7 @@
     .row > * { flex: 1; }
     .check { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: var(--ink); }
     .check input { width: auto; margin: 0; }
+    .indent { margin-left: 26px; border-left: 3px solid var(--line); padding-left: 12px; }
     button, .btn { font: inherit; padding: 10px 14px; border-radius: 10px; border: 2px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; text-decoration: none; display: inline-block; font-size: 14px; }
     button.secondary, .btn.secondary { background: #fff; color: var(--accent); }
     button.full { width: 100%; margin-top: 14px; }
@@ -39,17 +40,26 @@
     .pill.yes { background: #dcfce7; color: #166534; }
     .pill.maybe { background: #fef9c3; color: #854d0e; }
     .pill.no { background: #fee2e2; color: #991b1b; }
+    .pill.claimed { background: #e0e7ff; color: #3730a3; }
     .link { font-size: 12px; color: var(--muted); word-break: break-all; margin-top: 4px; }
     .muted { color: var(--muted); font-size: 14px; }
     .error { color: #b91c1c; font-size: 14px; min-height: 18px; }
     .hidden { display: none; }
-    .share { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 12px; padding: 12px; margin-top: 12px; font-size: 14px; }
     .totals { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 12px; padding: 12px; margin-bottom: 12px; font-size: 15px; }
     .totals strong { font-size: 22px; color: var(--accent); }
     .counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; }
     .counts > div { background: #fff; border-radius: 10px; padding: 8px; text-align: center; display: flex; flex-direction: column; }
     .counts span { font-size: 12px; color: var(--ink); margin-top: 2px; }
     .counts small { font-size: 11px; color: var(--muted); }
+    /* Party type picker */
+    .types { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 6px; }
+    .type { border: 2px solid var(--line); background: #fff; color: var(--ink); border-radius: 12px; padding: 10px; text-align: left; display: flex; align-items: center; gap: 10px; }
+    .type .dot { width: 22px; height: 22px; border-radius: 50%; flex: none; }
+    .type.selected { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(194,65,12,.2); }
+    .preview { border-radius: 14px; overflow: hidden; margin-top: 12px; border: 1px solid var(--line); }
+    .preview .hero { padding: 16px; color: #fff; background: linear-gradient(135deg, var(--c1), var(--c2)); }
+    .preview .hero strong { font-size: 18px; }
+    .preview .body { padding: 12px 16px; font-size: 14px; color: var(--muted); }
   </style>
 </head>
 <body>
@@ -58,24 +68,43 @@
   <section id="createView" class="hidden">
     <h1>Create your PartyGram invitation</h1>
     <div class="panel">
+      <h2>1. What kind of party?</h2>
+      <div class="types" id="typePicker"></div>
+      <div class="preview" id="preview"></div>
+    </div>
+
+    <div class="panel">
+      <h2>2. Details</h2>
       <form id="createForm">
-        <label>Event name<input id="c_title" required maxlength="120" placeholder="Maria's Spring Potluck"></label>
+        <label>Event name<input id="c_title" required maxlength="120"></label>
         <label>Your name (shown on invitations)<input id="c_hostName" maxlength="80" placeholder="Maria"></label>
         <label>Date and time<input id="c_startsAt" type="datetime-local" required></label>
         <label>Location<input id="c_location" maxlength="200" placeholder="123 Oak Street, Springfield"></label>
-        <label>Message to guests<textarea id="c_message" maxlength="1000" placeholder="Bring a dish to share!"></textarea></label>
+        <label>Message to guests<textarea id="c_message" maxlength="1000"></textarea></label>
 
-        <label class="check"><input id="c_potluck" type="checkbox" checked> Let guests sign up to bring items</label>
-        <div id="potluckOptions">
-          <label>Dish categories, one per line (leave blank to let guests type anything)
-            <textarea id="c_categories" placeholder="Appetizer&#10;Main dish&#10;Dessert&#10;Drinks"></textarea>
-          </label>
-          <div class="row">
-            <label>Max guests per category<input id="c_max" type="number" min="1" max="50" value="3"></label>
-            <label class="check" style="align-self:end"><input id="c_free" type="checkbox" checked> Allow other items</label>
+        <div id="potluckBlock" class="hidden">
+          <h2 style="margin-top:18px">Potluck sign-up</h2>
+          <label class="check"><input id="c_potluck" type="checkbox" checked> Let guests sign up to bring dishes</label>
+          <div id="potluckOptions">
+            <label>Dish categories, one per line (leave blank to let guests type anything)
+              <textarea id="c_categories"></textarea>
+            </label>
+            <div class="row">
+              <label>Max guests per category<input id="c_max" type="number" min="1" max="50" value="3"></label>
+              <label class="check" style="align-self:end"><input id="c_free" type="checkbox" checked> Allow other items</label>
+            </div>
           </div>
         </div>
 
+        <h2 style="margin-top:18px">Gift registry</h2>
+        <label class="check"><input id="c_registry" type="checkbox"> Add a gift registry</label>
+        <div id="registryOptions" class="indent hidden">
+          <label>Link to an existing registry (optional)<input id="c_registryUrl" type="url" maxlength="300" placeholder="https://"></label>
+          <label class="check"><input id="c_thanks" type="checkbox"> Offer thank-you notes after the event</label>
+          <p class="muted">You can also add gifts one by one from your dashboard after you create the event.</p>
+        </div>
+
+        <p class="muted" style="margin-top:14px">Every party includes RSVP tracking.</p>
         <button type="submit" class="full">Create event</button>
         <p class="error" id="createError"></p>
       </form>
@@ -86,6 +115,13 @@
   <section id="dashView" class="hidden">
     <h1 id="d_title"></h1>
     <p class="muted" id="d_when"></p>
+
+    <div class="panel">
+      <div class="totals" id="totals"></div>
+      <h2>Guests</h2>
+      <p class="muted">Tap <strong>Text invitation</strong> to open your messages with a ready-made invitation for that guest. You send it from your own phone.</p>
+      <div id="guests"></div>
+    </div>
 
     <div class="panel">
       <h2>Add a guest</h2>
@@ -99,14 +135,27 @@
       </form>
     </div>
 
-    <div class="panel">
-      <h2>Guests</h2>
-      <div class="totals" id="totals"></div>
-      <p class="muted">Tap <strong>Text invitation</strong> to open your messages with a ready-made invitation for that guest. You send it from your own phone.</p>
-      <div id="guests"></div>
+    <div class="panel hidden" id="registryPanel">
+      <h2>Gift registry</h2>
+      <p class="muted" id="registryLink"></p>
+      <div id="gifts"></div>
+      <form id="giftForm" style="margin-top:12px">
+        <div class="row">
+          <label>Gift<input id="gift_name" required maxlength="120" placeholder="Stand mixer"></label>
+          <label>Store link (optional)<input id="gift_url" type="url" maxlength="300" placeholder="https://"></label>
+        </div>
+        <button type="submit" class="full secondary">Add gift</button>
+        <p class="error" id="giftError"></p>
+      </form>
     </div>
 
-    <div class="panel" id="claimsPanel">
+    <div class="panel hidden" id="thanksPanel">
+      <h2>Thank-you notes</h2>
+      <p class="muted">Send these from your own phone after the event. Each one is addressed to a single guest.</p>
+      <div id="thanks"></div>
+    </div>
+
+    <div class="panel hidden" id="claimsPanel">
       <h2>Potluck sign-ups</h2>
       <div id="claims"></div>
     </div>
@@ -117,8 +166,51 @@
   const $ = (id) => document.getElementById(id);
   const path = location.pathname.replace(/\/$/, '');
   const hostKeyMatch = path.match(/^\/host\/(.+)$/);
-  let hostKey = hostKeyMatch ? decodeURIComponent(hostKeyMatch[1]) : null;
+  const hostKey = hostKeyMatch ? decodeURIComponent(hostKeyMatch[1]) : null;
   let data = null;
+
+  // One template per party type: colors, starting wording, and a thank-you note.
+  const TYPES = {
+    potluck: {
+      label: 'Potluck', colors: ['#f59e0b', '#c2410c'], potluck: true,
+      categories: ['Appetizer', 'Main dish', 'Side', 'Dessert', 'Drinks'],
+      title: 'Spring Potluck', message: 'Bring a dish to share and come hungry!',
+      thanks: 'Thank you for bringing such delicious food and great company to our potluck!',
+    },
+    barbecue: {
+      label: 'Barbecue', colors: ['#fb923c', '#9a3412'], potluck: true,
+      categories: ['Meat', 'Sides', 'Salads', 'Dessert', 'Drinks'],
+      title: 'Summer Barbecue', message: 'Fire up the grill! Bring a side or a dessert to share.',
+      thanks: 'Thank you for coming to our barbecue! The food and company made it a great day.',
+    },
+    wedding: {
+      label: 'Wedding', colors: ['#d6c3a5', '#6b5b4b'], potluck: false,
+      title: 'Our Wedding Celebration', message: 'Join us as we celebrate our wedding. We cannot wait to share the day with you.',
+      thanks: 'Thank you for celebrating our wedding with us. Your love and generosity meant so much.',
+    },
+    birthday: {
+      label: 'Birthday', colors: ['#a855f7', '#db2777'], potluck: false,
+      title: 'Birthday Party', message: 'Come celebrate with me! Cake, music, and good company.',
+      thanks: 'Thank you for helping me celebrate my birthday! It meant a lot to have you there.',
+    },
+    baby_shower: {
+      label: 'Baby shower', colors: ['#7dd3fc', '#0369a1'], potluck: false,
+      title: 'Baby Shower', message: 'Help us welcome our little one. Join us for a baby shower!',
+      thanks: 'Thank you for celebrating our baby with us. We are so grateful for your love and gifts.',
+    },
+    bridal_shower: {
+      label: 'Bridal shower', colors: ['#f9a8d4', '#be185d'], potluck: false,
+      title: 'Bridal Shower', message: 'Join us for a bridal shower to celebrate the bride-to-be.',
+      thanks: 'Thank you for celebrating the bride with us. We are so grateful you were there.',
+    },
+    other: {
+      label: 'Other party', colors: ['#2dd4bf', '#0f766e'], potluck: false,
+      title: 'Party', message: "You're invited! Hope to see you there.",
+      thanks: 'Thank you for coming! It was wonderful to have you there.',
+    },
+  };
+
+  let selectedType = 'potluck';
 
   async function api(method, url, body) {
     const res = await fetch(url, {
@@ -143,25 +235,74 @@
 
   // ----- create view -----
 
+  function renderTypePicker() {
+    $('typePicker').innerHTML = Object.entries(TYPES).map(([key, t]) => `
+      <button type="button" class="type ${key === selectedType ? 'selected' : ''}" data-type="${key}">
+        <span class="dot" style="background:linear-gradient(135deg, ${t.colors[0]}, ${t.colors[1]})"></span>
+        ${escapeHtml(t.label)}
+      </button>`).join('');
+    document.querySelectorAll('[data-type]').forEach((btn) => {
+      btn.addEventListener('click', () => selectType(btn.dataset.type, true));
+    });
+  }
+
+  // Choosing a type shows its template and the options that go with it.
+  // Wording the host has already typed is kept; empty fields get the template's text.
+  function selectType(key, fillDefaults) {
+    const previous = TYPES[selectedType];
+    selectedType = key;
+    const t = TYPES[key];
+    renderTypePicker();
+    if (fillDefaults) {
+      // Replace wording that is empty or is still the previous type's untouched default.
+      const untouched = (value, fallback) => !value || value === fallback;
+      if (untouched($('c_title').value, previous.title)) $('c_title').value = t.title;
+      if (untouched($('c_message').value, previous.message)) $('c_message').value = t.message;
+      const prevCats = previous.categories ? previous.categories.join('\n') : '';
+      if (untouched($('c_categories').value.trim(), prevCats)) {
+        $('c_categories').value = t.potluck ? t.categories.join('\n') : '';
+      }
+    }
+    $('potluckBlock').classList.toggle('hidden', !t.potluck);
+    $('preview').innerHTML = `
+      <div class="hero" style="--c1:${t.colors[0]};--c2:${t.colors[1]}">
+        <strong>${escapeHtml($('c_title').value || t.title)}</strong>
+        <div>${escapeHtml(t.label)} invitation</div>
+      </div>
+      <div class="body">${escapeHtml($('c_message').value || t.message)}</div>`;
+  }
+
+  $('c_title').addEventListener('input', () => selectType(selectedType, false));
+  $('c_message').addEventListener('input', () => selectType(selectedType, false));
   $('c_potluck').addEventListener('change', () => {
     $('potluckOptions').classList.toggle('hidden', !$('c_potluck').checked);
+  });
+  $('c_registry').addEventListener('change', () => {
+    $('registryOptions').classList.toggle('hidden', !$('c_registry').checked);
+    if (!$('c_registry').checked) $('c_thanks').checked = false;
   });
 
   $('createForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     $('createError').textContent = '';
+    const t = TYPES[selectedType];
     const categories = $('c_categories').value.split('\n').map((s) => s.trim()).filter(Boolean);
+    const registryOn = $('c_registry').checked;
     try {
       const result = await api('POST', '/api/events', {
+        partyType: selectedType,
         title: $('c_title').value,
         hostName: $('c_hostName').value,
         startsAt: new Date($('c_startsAt').value).toISOString(),
         location: $('c_location').value,
         message: $('c_message').value,
-        potluck: $('c_potluck').checked,
+        potluck: t.potluck && $('c_potluck').checked,
         categories,
         allowFreeText: $('c_free').checked || categories.length === 0,
         maxPerCategory: Number($('c_max').value),
+        registryEnabled: registryOn,
+        registryUrl: registryOn ? $('c_registryUrl').value : '',
+        thankYouEnabled: registryOn && $('c_thanks').checked,
       });
       location.href = `/host/${encodeURIComponent(result.hostKey)}`;
     } catch (err) {
@@ -175,7 +316,7 @@
     return location.origin + link;
   }
 
-  function textFor(guest) {
+  function inviteText(guest) {
     const who = data.event.hostName ? ` from ${data.event.hostName}` : '';
     const when = formatWhen(data.event.startsAt);
     return `Hi ${guest.name}, you're invited to ${data.event.title}${who}` +
@@ -183,14 +324,22 @@
       `. Details and RSVP: ${inviteUrl(guest.link)}`;
   }
 
-  function smsHref(guest) {
+  function thanksText(guest) {
+    const t = TYPES[data.event.partyType] || TYPES.other;
+    const sign = data.event.hostName ? ` — ${data.event.hostName}` : '';
+    return `Hi ${guest.name}! ${t.thanks}${sign}`;
+  }
+
+  function smsHref(phone, body) {
     // "?&body=" works on iPhone; Android accepts "?body=". The host's phone does the sending.
-    return `sms:${guest.phone.replace(/[^\d+]/g, '')}?&body=${encodeURIComponent(textFor(guest))}`;
+    return `sms:${phone.replace(/[^\d+]/g, '')}?&body=${encodeURIComponent(body)}`;
   }
 
   function renderDashboard() {
+    const t = TYPES[data.event.partyType] || TYPES.other;
+    document.documentElement.style.setProperty('--accent', t.colors[1]);
     $('d_title').textContent = data.event.title;
-    $('d_when').textContent = formatWhen(data.event.startsAt);
+    $('d_when').textContent = `${t.label}${data.event.startsAt ? ' · ' + formatWhen(data.event.startsAt) : ''}`;
 
     const sum = (rsvp) => data.guests.filter((g) => g.rsvp === rsvp).reduce((n, g) => n + (g.headcount || 0), 0);
     const count = (rsvp) => data.guests.filter((g) => g.rsvp === rsvp).length;
@@ -212,10 +361,10 @@
         <div class="muted">${escapeHtml(g.phone)}${g.rsvp && g.rsvp !== 'no' ? ` · Party of ${g.headcount}` : ''}</div>
         <div class="link">${escapeHtml(inviteUrl(g.link))}</div>
         <div class="guest-actions">
-          <a class="btn" href="${escapeHtml(smsHref(g))}">Text invitation</a>
+          <a class="btn" href="${escapeHtml(smsHref(g.phone, inviteText(g)))}">Text invitation</a>
           <button class="secondary" data-copy="${escapeHtml(g.link)}">Copy link</button>
         </div>
-      </div>`).join('') : '<p class="muted">No guests yet. Add your first guest above.</p>';
+      </div>`).join('') : '<p class="muted">No guests yet. Add your first guest below.</p>';
 
     document.querySelectorAll('[data-copy]').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -224,6 +373,36 @@
       });
     });
 
+    // Gift registry
+    $('registryPanel').classList.toggle('hidden', !data.event.registryEnabled);
+    if (data.event.registryEnabled) {
+      $('registryLink').innerHTML = data.event.registryUrl
+        ? `Guests also see your store registry: <a href="${escapeHtml(data.event.registryUrl)}" target="_blank" rel="noopener">${escapeHtml(data.event.registryUrl)}</a>`
+        : 'Add gifts below. Guests can claim one without logging in. You can see which gifts are claimed, but not by whom.';
+      $('gifts').innerHTML = data.gifts.length ? data.gifts.map((g) => `
+        <div class="guest">
+          <div class="guest-head">
+            <strong>${escapeHtml(g.name)}</strong>
+            <span class="pill ${g.claimed ? 'claimed' : ''}">${g.claimed ? 'Claimed' : 'Open'}</span>
+          </div>
+          ${g.url ? `<div class="link"><a href="${escapeHtml(g.url)}" target="_blank" rel="noopener">${escapeHtml(g.url)}</a></div>` : ''}
+        </div>`).join('') : '<p class="muted">No gifts yet.</p>';
+    }
+
+    // Thank-you notes
+    $('thanksPanel').classList.toggle('hidden', !data.event.thankYouEnabled);
+    if (data.event.thankYouEnabled) {
+      const attended = data.guests.filter((g) => g.rsvp === 'yes' || g.rsvp === 'maybe');
+      $('thanks').innerHTML = attended.length ? attended.map((g) => `
+        <div class="guest">
+          <div class="guest-head"><strong>${escapeHtml(g.name)}</strong></div>
+          <div class="guest-actions">
+            <a class="btn" href="${escapeHtml(smsHref(g.phone, thanksText(g)))}">Send thank-you</a>
+          </div>
+        </div>`).join('') : '<p class="muted">Thank-you notes go to guests who said yes or maybe.</p>';
+    }
+
+    // Potluck sign-ups
     if (data.event.potluck) {
       $('claimsPanel').classList.remove('hidden');
       $('claims').innerHTML = data.claims.length ? data.claims.map((c) =>
@@ -245,6 +424,11 @@
     }
   }
 
+  async function reload() {
+    data = await api('GET', `/api/host/${encodeURIComponent(hostKey)}`);
+    renderDashboard();
+  }
+
   $('guestForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     $('guestError').textContent = '';
@@ -255,10 +439,25 @@
       });
       $('g_name').value = '';
       $('g_phone').value = '';
-      data = await api('GET', `/api/host/${encodeURIComponent(hostKey)}`);
-      renderDashboard();
+      await reload();
     } catch (err) {
       $('guestError').textContent = err.message;
+    }
+  });
+
+  $('giftForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('giftError').textContent = '';
+    try {
+      await api('POST', `/api/host/${encodeURIComponent(hostKey)}/gifts`, {
+        name: $('gift_name').value,
+        url: $('gift_url').value,
+      });
+      $('gift_name').value = '';
+      $('gift_url').value = '';
+      await reload();
+    } catch (err) {
+      $('giftError').textContent = err.message;
     }
   });
 
@@ -267,9 +466,9 @@
   } else {
     $('createView').classList.remove('hidden');
     $('c_startsAt').min = new Date().toISOString().slice(0, 16);
+    selectType('potluck', true);
   }
-</script>
-<script>
+
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
   }

@@ -34,7 +34,7 @@ async function test(name, fn) {
 }
 
 (async () => {
-  await pool.query('drop table if exists claims, guests, events');
+  await pool.query("drop table if exists gifts, claims, guests, events");
   await initDb();
   await new Promise((resolve) => server.listen(0, resolve));
 
@@ -54,6 +54,7 @@ async function test(name, fn) {
   await test('create potluck event with categories', async () => {
     const r = await call('POST', '/api/events', {
       title: 'Spring Potluck',
+      partyType: 'potluck',
       hostName: 'Maria',
       startsAt: '2030-05-10T18:00:00.000Z',
       location: '123 Oak St',
@@ -113,6 +114,88 @@ async function test(name, fn) {
     const mtoken = maybeGuest.replace('/i/', '');
     const maybe = await call('POST', `/api/invite/${mtoken}/rsvp`, { status: 'maybe' });
     assert.strictEqual(maybe.json.rsvp, 'maybe');
+  });
+
+  await test('party type: potluck sign-up is offered only for potluck and barbecue', async () => {
+    const wedding = await call('POST', '/api/events', { title: 'Wedding', partyType: 'wedding', potluck: true });
+    const wHost = await call('GET', `/api/host/${wedding.json.hostKey}`);
+    assert.strictEqual(wHost.json.event.potluck, false);
+    assert.strictEqual(wHost.json.event.partyType, 'wedding');
+    const bbq = await call('POST', '/api/events', { title: 'BBQ', partyType: 'barbecue', potluck: true });
+    const bHost = await call('GET', `/api/host/${bbq.json.hostKey}`);
+    assert.strictEqual(bHost.json.event.potluck, true);
+    assert.ok(bHost.json.event.categories.includes('Meat'), 'barbecue should get its default categories');
+  });
+
+  await test('party type: an unknown type is stored as other', async () => {
+    const r = await call('POST', '/api/events', { title: 'Mystery', partyType: 'rave' });
+    const h = await call('GET', `/api/host/${r.json.hostKey}`);
+    assert.strictEqual(h.json.event.partyType, 'other');
+  });
+
+  await test('gift registry: off by default, host cannot add gifts', async () => {
+    const r = await call('POST', '/api/events', { title: 'No registry', partyType: 'birthday' });
+    const g = await call('POST', `/api/host/${r.json.hostKey}/gifts`, { name: 'Lamp' });
+    assert.strictEqual(g.status, 400);
+  });
+
+  await test('gift registry: host adds gifts, and the link must be http or https', async () => {
+    const r = await call('POST', '/api/events', {
+      title: 'Baby shower', partyType: 'baby_shower', registryEnabled: true,
+      registryUrl: 'javascript:alert(1)', thankYouEnabled: true,
+    });
+    const key = r.json.hostKey;
+    const ok = await call('POST', `/api/host/${key}/gifts`, { name: 'Stroller', url: 'https://example.com/stroller' });
+    assert.strictEqual(ok.status, 201);
+    await call('POST', `/api/host/${key}/gifts`, { name: 'Blanket', url: 'javascript:alert(1)' });
+    const host = await call('GET', `/api/host/${key}`);
+    assert.strictEqual(host.json.event.registryUrl, '', 'unsafe registry link should be dropped');
+    assert.strictEqual(host.json.event.thankYouEnabled, true);
+    const blanket = host.json.gifts.find((x) => x.name === 'Blanket');
+    assert.strictEqual(blanket.url, '', 'unsafe gift link should be dropped');
+    assert.strictEqual(host.json.gifts.length, 2);
+  });
+
+  await test('gift registry: guests claim a gift, others see it as claimed but not by whom', async () => {
+    const r = await call('POST', '/api/events', { title: 'Wedding gifts', partyType: 'wedding', registryEnabled: true });
+    const key = r.json.hostKey;
+    await call('POST', `/api/host/${key}/gifts`, { name: 'Toaster' });
+    const a = (await call('POST', `/api/host/${key}/guests`, { name: 'Ana', phone: '555-0301' })).json.link.replace('/i/', '');
+    const b = (await call('POST', `/api/host/${key}/guests`, { name: 'Ben', phone: '555-0302' })).json.link.replace('/i/', '');
+    const gift = (await call('GET', `/api/host/${key}`)).json.gifts[0];
+    const claim = await call('POST', `/api/invite/${a}/gifts/${gift.id}/claim`);
+    assert.strictEqual(claim.status, 201);
+    const again = await call('POST', `/api/invite/${a}/gifts/${gift.id}/claim`);
+    assert.strictEqual(again.status, 200, 'claiming your own gift again is not an error');
+    const taken = await call('POST', `/api/invite/${b}/gifts/${gift.id}/claim`);
+    assert.strictEqual(taken.status, 409, 'a second guest cannot claim the same gift');
+    const bView = (await call('GET', `/api/invite/${b}`)).json;
+    assert.strictEqual(bView.gifts[0].claimed, true);
+    assert.strictEqual(bView.gifts[0].mine, false);
+    assert.ok(!JSON.stringify(bView.gifts).includes('Ana'), 'guests must not see who claimed a gift');
+    const hostView = (await call('GET', `/api/host/${key}`)).json;
+    assert.ok(!JSON.stringify(hostView.gifts).includes('Ana'), 'the host must not see who claimed a gift');
+    assert.strictEqual(hostView.gifts[0].claimed, true);
+    const other = await call('DELETE', `/api/invite/${b}/gifts/${gift.id}/claim`);
+    assert.strictEqual(other.status, 404, 'a guest cannot release someone else gift');
+    const release = await call('DELETE', `/api/invite/${a}/gifts/${gift.id}/claim`);
+    assert.strictEqual(release.status, 200);
+    const freed = (await call('GET', `/api/invite/${b}`)).json.gifts[0];
+    assert.strictEqual(freed.claimed, false);
+  });
+
+  await test('gift registry: two guests racing for one gift, exactly one wins', async () => {
+    const r = await call('POST', '/api/events', { title: 'Race gifts', partyType: 'birthday', registryEnabled: true });
+    const key = r.json.hostKey;
+    await call('POST', `/api/host/${key}/gifts`, { name: 'Bike' });
+    const tokens = [];
+    for (let i = 0; i < 5; i++) {
+      tokens.push((await call('POST', `/api/host/${key}/guests`, { name: 'R' + i, phone: '555-04' + i })).json.link.replace('/i/', ''));
+    }
+    const gift = (await call('GET', `/api/host/${key}`)).json.gifts[0];
+    const results = await Promise.all(tokens.map((t) => call('POST', `/api/invite/${t}/gifts/${gift.id}/claim`)));
+    const winners = results.filter((x) => x.status === 201).length;
+    assert.strictEqual(winners, 1, `expected one winner, got ${winners}`);
   });
 
   await test('headcount: guest sets party size, saved and shown to host', async () => {
@@ -267,14 +350,16 @@ async function test(name, fn) {
   });
 
   await test('data is stored in the database', async () => {
-    const rows = (await pool.query('select count(*)::int as n from guests')).rows[0].n;
+    const rows = (await pool.query(
+      "select count(*)::int as n from guests g join events e on e.id = g.event_id where e.title = 'Spring Potluck'"
+    )).rows[0].n;
     assert.strictEqual(rows, 3);
   });
 
   await test('claim limit holds when many guests sign up at once', async () => {
     // Create a fresh event with a limit of 2, and 6 guests who all try to take the same dish.
     const created = await call('POST', '/api/events', {
-      title: 'Race test', startsAt: '2030-05-10T18:00:00.000Z', potluck: true,
+      title: 'Race test', partyType: 'potluck', startsAt: '2030-05-10T18:00:00.000Z', potluck: true,
       categories: ['Dessert'], allowFreeText: false, maxPerCategory: 2,
     });
     const key = created.json.hostKey;

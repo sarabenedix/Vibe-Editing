@@ -38,6 +38,8 @@ async function loadEvent(db, eventId) {
     'select * from guests where event_id = $1 order by created_at, id', [eventId])).rows;
   const claims = (await db.query(
     'select * from claims where event_id = $1 order by created_at, id', [eventId])).rows;
+  const gifts = (await db.query(
+    'select * from gifts where event_id = $1 order by created_at, id', [eventId])).rows;
   return {
     id: e.id,
     hostKey: e.host_key,
@@ -50,6 +52,11 @@ async function loadEvent(db, eventId) {
     categories: e.categories,
     allowFreeText: e.allow_free_text,
     maxPerCategory: e.max_per_category,
+    partyType: e.party_type,
+    registryEnabled: e.registry_enabled,
+    registryUrl: e.registry_url,
+    thankYouEnabled: e.thank_you_enabled,
+    gifts: gifts.map((g) => ({ id: g.id, name: g.name, url: g.url, claimedBy: g.claimed_by })),
     guests: guests.map((g) => ({
       id: g.id, token: g.token, name: g.name, phone: g.phone, rsvp: g.rsvp, headcount: g.headcount,
     })),
@@ -84,6 +91,23 @@ async function findGuestByToken(token) {
 // ---------- helpers ----------
 
 const VALID_RSVP = ['yes', 'maybe', 'no'];
+
+// Party types. Potluck sign-up is offered only for the types listed in POTLUCK_TYPES.
+const PARTY_TYPES = {
+  potluck: { label: 'Potluck', potluck: true, categories: ['Appetizer', 'Main dish', 'Side', 'Dessert', 'Drinks'] },
+  barbecue: { label: 'Barbecue', potluck: true, categories: ['Meat', 'Sides', 'Salads', 'Dessert', 'Drinks'] },
+  wedding: { label: 'Wedding', potluck: false, categories: [] },
+  birthday: { label: 'Birthday', potluck: false, categories: [] },
+  baby_shower: { label: 'Baby shower', potluck: false, categories: [] },
+  bridal_shower: { label: 'Bridal shower', potluck: false, categories: [] },
+  other: { label: 'Other party', potluck: false, categories: [] },
+};
+const MAX_GIFTS = 100;
+
+function cleanUrl(value) {
+  const v = cleanString(value, 300);
+  return /^https?:\/\//i.test(v) ? v : '';
+}
 
 function clampHeadcount(value) {
   const n = Math.floor(Number(value));
@@ -143,6 +167,9 @@ function publicEventView(event) {
     categories: event.categories,
     allowFreeText: event.allowFreeText,
     maxPerCategory: event.maxPerCategory,
+    partyType: event.partyType,
+    registryEnabled: event.registryEnabled,
+    registryUrl: event.registryUrl,
   };
 }
 
@@ -183,15 +210,21 @@ async function handleApi(req, res, url) {
     const body = await readBody(req);
     const title = cleanString(body.title, 120);
     if (!title) return sendError(res, 400, 'Title is required.');
-    const categories = Array.isArray(body.categories)
+    const partyType = Object.prototype.hasOwnProperty.call(PARTY_TYPES, body.partyType)
+      ? body.partyType : 'other';
+    const typeInfo = PARTY_TYPES[partyType];
+    const potluck = body.potluck === true && typeInfo.potluck;
+    let categories = Array.isArray(body.categories)
       ? body.categories.map((c) => cleanString(c, 60)).filter(Boolean).slice(0, 20)
       : [];
+    if (potluck && categories.length === 0) categories = typeInfo.categories;
     const id = newSecret(9);
     const hostKey = newSecret(24);
     await pool.query(
       `insert into events (id, host_key, title, host_name, starts_at, location, message,
-                           potluck, categories, allow_free_text, max_per_category)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+                           potluck, categories, allow_free_text, max_per_category,
+                           party_type, registry_enabled, registry_url, thank_you_enabled)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
       [
         id,
         hostKey,
@@ -200,10 +233,14 @@ async function handleApi(req, res, url) {
         cleanString(body.startsAt, 40),
         cleanString(body.location, 200),
         cleanString(body.message, 1000),
-        body.potluck === true,
+        potluck,
         categories,
         body.allowFreeText !== false,
         Math.max(1, Math.min(Number(body.maxPerCategory) || 3, 50)),
+        partyType,
+        body.registryEnabled === true,
+        cleanUrl(body.registryUrl),
+        body.thankYouEnabled === true,
       ]
     );
     return sendJson(res, 201, { hostKey });
@@ -214,7 +251,7 @@ async function handleApi(req, res, url) {
     const event = await findEventByHostKey(parts[2]);
     if (!event) return sendError(res, 404, 'Event not found.');
     return sendJson(res, 200, {
-      event: { ...publicEventView(event), hostKey: event.hostKey },
+      event: { ...publicEventView(event), hostKey: event.hostKey, thankYouEnabled: event.thankYouEnabled },
       guests: event.guests.map((g) => ({
         id: g.id,
         name: g.name,
@@ -226,6 +263,8 @@ async function handleApi(req, res, url) {
       claims: event.claims.map((c) => ({
         guestName: c.guestName, item: c.item, note: c.note || '', quantity: c.quantity,
       })),
+      // The host sees whether each gift is claimed, never who claimed it.
+      gifts: event.gifts.map((g) => ({ id: g.id, name: g.name, url: g.url, claimed: !!g.claimedBy })),
     });
   }
 
@@ -254,6 +293,13 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, {
       event: publicEventView(event),
       guest: { name: guest.name, rsvp: guest.rsvp, headcount: guest.headcount ?? 1 },
+      gifts: event.registryEnabled ? event.gifts.map((g) => ({
+        id: g.id,
+        name: g.name,
+        url: g.url,
+        claimed: !!g.claimedBy,
+        mine: g.claimedBy === guest.id,
+      })) : [],
       claims: event.potluck ? event.claims.map((c) => ({
         id: c.id,
         guestName: c.guestName,
@@ -329,6 +375,49 @@ async function handleApi(req, res, url) {
       [parts[4], found.guest.id]);
     if (removed.rowCount === 0) return sendError(res, 404, 'Claim not found.');
     return sendJson(res, 200, { ok: true });
+  }
+
+  // POST /api/host/:hostKey/gifts  -> host adds a gift to the registry
+  if (method === 'POST' && parts[1] === 'host' && parts[3] === 'gifts' && parts.length === 4) {
+    const event = await findEventByHostKey(parts[2]);
+    if (!event) return sendError(res, 404, 'Event not found.');
+    if (!event.registryEnabled) return sendError(res, 400, 'This event does not have a gift registry.');
+    if (event.gifts.length >= MAX_GIFTS) return sendError(res, 400, 'The registry is full.');
+    const body = await readBody(req);
+    const name = cleanString(body.name, 120);
+    if (!name) return sendError(res, 400, 'Gift name is required.');
+    const gift = { id: newSecret(6), name, url: cleanUrl(body.url) };
+    await pool.query('insert into gifts (id, event_id, name, url) values ($1, $2, $3, $4)',
+      [gift.id, event.id, gift.name, gift.url]);
+    return sendJson(res, 201, { id: gift.id });
+  }
+
+  // POST /api/invite/:token/gifts/:giftId/claim  -> guest claims a gift
+  // DELETE /api/invite/:token/gifts/:giftId/claim  -> guest releases their own claim
+  if (parts[1] === 'invite' && parts[3] === 'gifts' && parts[5] === 'claim' && parts.length === 6) {
+    const found = await findGuestByToken(parts[2]);
+    if (!found) return sendError(res, 404, 'This invitation link is not valid.');
+    const { event, guest } = found;
+    if (!event.registryEnabled) return sendError(res, 400, 'This event does not have a gift registry.');
+    const giftId = parts[4];
+    if (method === 'POST') {
+      // Only one guest can win this update, so two guests can't claim the same gift.
+      const won = await pool.query(
+        'update gifts set claimed_by = $1 where id = $2 and event_id = $3 and claimed_by is null returning id',
+        [guest.id, giftId, event.id]);
+      if (won.rowCount === 1) return sendJson(res, 201, { claimed: true });
+      const gift = event.gifts.find((g) => g.id === giftId);
+      if (!gift) return sendError(res, 404, 'Gift not found.');
+      if (gift.claimedBy === guest.id) return sendJson(res, 200, { claimed: true });
+      return sendError(res, 409, 'Someone already claimed this gift.');
+    }
+    if (method === 'DELETE') {
+      const released = await pool.query(
+        'update gifts set claimed_by = null where id = $1 and event_id = $2 and claimed_by = $3 returning id',
+        [giftId, event.id, guest.id]);
+      if (released.rowCount === 0) return sendError(res, 404, 'Gift not found.');
+      return sendJson(res, 200, { claimed: false });
+    }
   }
 
   // GET /api/invite/:token/calendar.ics

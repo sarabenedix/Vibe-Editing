@@ -64,9 +64,22 @@ A web-based invitation platform for hosting potlucks and other events. Hosts cre
 30. Texting compliance, including carrier registration, before the platform sends any texts.
 31. Decide whether the platform will be a website, an app, or both, since app store fees and review rules depend on that choice.
 
+## Party types
+
+36. Hosts choose a party type first: potluck, barbecue, wedding, birthday, baby shower, bridal shower, or other.
+37. Each type has a matching template: colors, starting title and message, and a thank-you note.
+38. Potluck sign-up is offered only for potluck and barbecue. Their dish categories are filled in from the type.
+39. RSVP tracking is included for every type.
+40. Gift registry is available for every type. Hosts can link a store registry or add gifts one by one. Guests claim a gift without logging in. Other guests see it as claimed, never by whom. The host sees claimed status, not names.
+41. Thank-you notes are offered under the gift registry. The host sends each one from their own phone, as with invitations. Platform-sent thank-you notes come later, with the texting or email work in item 32 and the privacy work in items 27–28.
+
+## Photo sharing (planned, not built)
+
+42. Guests and hosts can upload photos from the event and download them. This needs file storage (Supabase Storage), per-event access rules so only invited people see the photos, limits on file size and count, and a way to report or remove inappropriate photos. It is a separate phase after the party types and registry are tested.
+
 ## Open decisions
 
-- Storage: Supabase is the likely choice for multi-host private data. Google Sheets is not suitable for that.
+- Storage: Supabase (Postgres) is the chosen database. The prototype already runs on it.
 - Platform: website, app, or both.
 - Tier limits and prices.
 

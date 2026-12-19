@@ -36,8 +36,8 @@ DATABASE_URL=postgres://localhost/potluck node prototype/server.js
 ## Test
 
 ```
-node prototype/test.js                 # API, privacy, and concurrency checks (24)
-node prototype/browser-test.js         # browser checks of the pages at phone size (7)
+node prototype/test.js                 # API, privacy, registry, and concurrency checks (34)
+node prototype/browser-test.js         # browser checks of the pages at phone size (11)
 ```
 
 To run the browser checks against a deployed site instead of a local server:
@@ -45,6 +45,15 @@ To run the browser checks against a deployed site instead of a local server:
 ```
 BASE_URL=https://your-site.example node prototype/browser-test.js
 ```
+
+## Party types, gift registry, and thank-you notes
+
+- Hosts choose a party type first. Each type has a matching template (colors, starting wording, and a thank-you note).
+- Potluck sign-up is available only for **potluck** and **barbecue**.
+- RSVP tracking is included for every type.
+- A **gift registry** can be turned on for any type. Hosts can link a store registry, or add gifts one by one. Guests claim a gift without logging in, and other guests see it as claimed but not by whom.
+- **Thank-you notes** are offered under the gift registry. The host sends each one from their own phone.
+- Photo sharing is planned but not built yet (see `PLAN.md`, item 42).
 
 ## Deploy (for testing on real phones)
 

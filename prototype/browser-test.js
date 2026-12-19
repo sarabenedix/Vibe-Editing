@@ -58,6 +58,7 @@ async function run() {
   // Set up one event with two guests and a potluck, through the API.
   const created = await api(base, 'POST', '/api/events', {
     title: 'Browser Check Potluck',
+    partyType: 'potluck',
     hostName: 'Maria',
     startsAt: '2030-05-10T18:00:00.000Z',
     location: 'Oak St',
@@ -154,6 +155,48 @@ async function run() {
       return !!reg.active;
     });
     assert.strictEqual(registered, true);
+    await page.close();
+  });
+
+  await check('create page: the potluck option appears only for potluck and barbecue', async () => {
+    const page = await browser.newPage(phone);
+    await page.goto(base + '/');
+    await page.waitForSelector('#createView:not(.hidden)');
+    assert.strictEqual(await page.isVisible('#potluckBlock'), true, 'potluck is the default type');
+    await page.click('[data-type="wedding"]');
+    assert.strictEqual(await page.isVisible('#potluckBlock'), false, 'wedding hides potluck sign-up');
+    await page.click('[data-type="barbecue"]');
+    assert.strictEqual(await page.isVisible('#potluckBlock'), true, 'barbecue shows potluck sign-up');
+    await page.click('[data-type="birthday"]');
+    assert.strictEqual(await page.isVisible('#potluckBlock'), false, 'birthday hides potluck sign-up');
+    await page.close();
+  });
+
+  await check('create page: choosing a type fills in its template wording', async () => {
+    const page = await browser.newPage(phone);
+    await page.goto(base + '/');
+    await page.waitForSelector('#createView:not(.hidden)');
+    await page.click('[data-type="wedding"]');
+    assert.strictEqual(await page.inputValue('#c_title'), 'Our Wedding Celebration');
+    await page.close();
+  });
+
+  await check('registry: a guest claims a gift, and the claim shows on their page', async () => {
+    const wedding = await api(base, 'POST', '/api/events', {
+      title: 'Wedding Registry Check', partyType: 'wedding', registryEnabled: true,
+      startsAt: '2030-06-01T18:00:00.000Z',
+    });
+    await api(base, 'POST', `/api/host/${wedding.hostKey}/gifts`, { name: 'Espresso machine', url: 'https://example.com/espresso' });
+    const guest = await api(base, 'POST', `/api/host/${wedding.hostKey}/guests`, { name: 'Pat', phone: '555-0601' });
+    const page = await browser.newPage(phone);
+    page.on('pageerror', (e) => pageErrors.push('guest registry: ' + e.message));
+    await page.goto(base + guest.link);
+    await page.waitForSelector('#registrySection:not(.hidden)');
+    await page.click('[data-claim]');
+    await page.waitForSelector('[data-release]');
+    const status = await page.textContent('#gifts');
+    assert.ok(status.includes("You're bringing this"));
+    if (screenshots) await page.screenshot({ path: path.join(screenshots, 'registry-guest.png'), fullPage: true });
     await page.close();
   });
 

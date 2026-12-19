@@ -92,15 +92,17 @@ async function findGuestByToken(token) {
 
 const VALID_RSVP = ['yes', 'maybe', 'no'];
 
-// Party types. Potluck sign-up is offered only for the types listed in POTLUCK_TYPES.
+// Party types only choose the template. Every option (RSVP, potluck sign-up,
+// gift registry, thank-you notes) is available for every type. A type's
+// categories are only a starting suggestion for potluck sign-up.
 const PARTY_TYPES = {
-  potluck: { label: 'Potluck', potluck: true, categories: ['Appetizer', 'Main dish', 'Side', 'Dessert', 'Drinks'] },
-  barbecue: { label: 'Barbecue', potluck: true, categories: ['Meat', 'Sides', 'Salads', 'Dessert', 'Drinks'] },
-  wedding: { label: 'Wedding', potluck: false, categories: [] },
-  birthday: { label: 'Birthday', potluck: false, categories: [] },
-  baby_shower: { label: 'Baby shower', potluck: false, categories: [] },
-  bridal_shower: { label: 'Bridal shower', potluck: false, categories: [] },
-  other: { label: 'Other party', potluck: false, categories: [] },
+  potluck: { label: 'Potluck', categories: ['Appetizer', 'Main dish', 'Side', 'Dessert', 'Drinks'] },
+  barbecue: { label: 'Barbecue', categories: ['Meat', 'Sides', 'Salads', 'Dessert', 'Drinks'] },
+  wedding: { label: 'Wedding', categories: [] },
+  birthday: { label: 'Birthday', categories: [] },
+  baby_shower: { label: 'Baby shower', categories: [] },
+  bridal_shower: { label: 'Bridal shower', categories: [] },
+  other: { label: 'Other party', categories: [] },
 };
 const MAX_GIFTS = 100;
 
@@ -213,7 +215,7 @@ async function handleApi(req, res, url) {
     const partyType = Object.prototype.hasOwnProperty.call(PARTY_TYPES, body.partyType)
       ? body.partyType : 'other';
     const typeInfo = PARTY_TYPES[partyType];
-    const potluck = body.potluck === true && typeInfo.potluck;
+    const potluck = body.potluck === true;
     let categories = Array.isArray(body.categories)
       ? body.categories.map((c) => cleanString(c, 60)).filter(Boolean).slice(0, 20)
       : [];

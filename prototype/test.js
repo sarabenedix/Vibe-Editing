@@ -116,10 +116,10 @@ async function test(name, fn) {
     assert.strictEqual(maybe.json.rsvp, 'maybe');
   });
 
-  await test('party type: potluck sign-up is offered only for potluck and barbecue', async () => {
+  await test('party type: every type can have a potluck sign-up', async () => {
     const wedding = await call('POST', '/api/events', { title: 'Wedding', partyType: 'wedding', potluck: true });
     const wHost = await call('GET', `/api/host/${wedding.json.hostKey}`);
-    assert.strictEqual(wHost.json.event.potluck, false);
+    assert.strictEqual(wHost.json.event.potluck, true);
     assert.strictEqual(wHost.json.event.partyType, 'wedding');
     const bbq = await call('POST', '/api/events', { title: 'BBQ', partyType: 'barbecue', potluck: true });
     const bHost = await call('GET', `/api/host/${bbq.json.hostKey}`);

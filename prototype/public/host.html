@@ -82,7 +82,7 @@
         <label>Location<input id="c_location" maxlength="200" placeholder="123 Oak Street, Springfield"></label>
         <label>Message to guests<textarea id="c_message" maxlength="1000"></textarea></label>
 
-        <div id="potluckBlock" class="hidden">
+        <div id="potluckBlock">
           <h2 style="margin-top:18px">Potluck sign-up</h2>
           <label class="check"><input id="c_potluck" type="checkbox" checked> Let guests sign up to bring dishes</label>
           <div id="potluckOptions">
@@ -172,40 +172,35 @@
   // One template per party type: colors, starting wording, and a thank-you note.
   const TYPES = {
     potluck: {
-      label: 'Potluck', colors: ['#f59e0b', '#c2410c'], potluck: true,
+      label: 'Potluck', colors: ['#f59e0b', '#c2410c'], potluckDefault: true,
       categories: ['Appetizer', 'Main dish', 'Side', 'Dessert', 'Drinks'],
       title: 'Spring Potluck', message: 'Bring a dish to share and come hungry!',
       thanks: 'Thank you for bringing such delicious food and great company to our potluck!',
     },
     barbecue: {
-      label: 'Barbecue', colors: ['#fb923c', '#9a3412'], potluck: true,
+      label: 'Barbecue', colors: ['#fb923c', '#9a3412'], potluckDefault: true,
       categories: ['Meat', 'Sides', 'Salads', 'Dessert', 'Drinks'],
       title: 'Summer Barbecue', message: 'Fire up the grill! Bring a side or a dessert to share.',
       thanks: 'Thank you for coming to our barbecue! The food and company made it a great day.',
     },
     wedding: {
-      label: 'Wedding', colors: ['#d6c3a5', '#6b5b4b'], potluck: false,
-      title: 'Our Wedding Celebration', message: 'Join us as we celebrate our wedding. We cannot wait to share the day with you.',
+      label: 'Wedding', colors: ['#d6c3a5', '#6b5b4b'],       title: 'Our Wedding Celebration', message: 'Join us as we celebrate our wedding. We cannot wait to share the day with you.',
       thanks: 'Thank you for celebrating our wedding with us. Your love and generosity meant so much.',
     },
     birthday: {
-      label: 'Birthday', colors: ['#a855f7', '#db2777'], potluck: false,
-      title: 'Birthday Party', message: 'Come celebrate with me! Cake, music, and good company.',
+      label: 'Birthday', colors: ['#a855f7', '#db2777'],       title: 'Birthday Party', message: 'Come celebrate with me! Cake, music, and good company.',
       thanks: 'Thank you for helping me celebrate my birthday! It meant a lot to have you there.',
     },
     baby_shower: {
-      label: 'Baby shower', colors: ['#7dd3fc', '#0369a1'], potluck: false,
-      title: 'Baby Shower', message: 'Help us welcome our little one. Join us for a baby shower!',
+      label: 'Baby shower', colors: ['#7dd3fc', '#0369a1'],       title: 'Baby Shower', message: 'Help us welcome our little one. Join us for a baby shower!',
       thanks: 'Thank you for celebrating our baby with us. We are so grateful for your love and gifts.',
     },
     bridal_shower: {
-      label: 'Bridal shower', colors: ['#f9a8d4', '#be185d'], potluck: false,
-      title: 'Bridal Shower', message: 'Join us for a bridal shower to celebrate the bride-to-be.',
+      label: 'Bridal shower', colors: ['#f9a8d4', '#be185d'],       title: 'Bridal Shower', message: 'Join us for a bridal shower to celebrate the bride-to-be.',
       thanks: 'Thank you for celebrating the bride with us. We are so grateful you were there.',
     },
     other: {
-      label: 'Other party', colors: ['#2dd4bf', '#0f766e'], potluck: false,
-      title: 'Party', message: "You're invited! Hope to see you there.",
+      label: 'Other party', colors: ['#2dd4bf', '#0f766e'],       title: 'Party', message: "You're invited! Hope to see you there.",
       thanks: 'Thank you for coming! It was wonderful to have you there.',
     },
   };
@@ -258,12 +253,14 @@
       const untouched = (value, fallback) => !value || value === fallback;
       if (untouched($('c_title').value, previous.title)) $('c_title').value = t.title;
       if (untouched($('c_message').value, previous.message)) $('c_message').value = t.message;
-      const prevCats = previous.categories ? previous.categories.join('\n') : '';
+      const prevCats = (previous.categories || []).join('\n');
       if (untouched($('c_categories').value.trim(), prevCats)) {
-        $('c_categories').value = t.potluck ? t.categories.join('\n') : '';
+        $('c_categories').value = (t.categories || []).join('\n');
       }
+      // Potluck sign-up is on by default for food types, and off for others. The host can change it.
+      $('c_potluck').checked = !!t.potluckDefault;
+      $('potluckOptions').classList.toggle('hidden', !$('c_potluck').checked);
     }
-    $('potluckBlock').classList.toggle('hidden', !t.potluck);
     $('preview').innerHTML = `
       <div class="hero" style="--c1:${t.colors[0]};--c2:${t.colors[1]}">
         <strong>${escapeHtml($('c_title').value || t.title)}</strong>
@@ -285,7 +282,6 @@
   $('createForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     $('createError').textContent = '';
-    const t = TYPES[selectedType];
     const categories = $('c_categories').value.split('\n').map((s) => s.trim()).filter(Boolean);
     const registryOn = $('c_registry').checked;
     try {
@@ -296,7 +292,7 @@
         startsAt: new Date($('c_startsAt').value).toISOString(),
         location: $('c_location').value,
         message: $('c_message').value,
-        potluck: t.potluck && $('c_potluck').checked,
+        potluck: $('c_potluck').checked,
         categories,
         allowFreeText: $('c_free').checked || categories.length === 0,
         maxPerCategory: Number($('c_max').value),

@@ -158,17 +158,19 @@ async function run() {
     await page.close();
   });
 
-  await check('create page: the potluck option appears only for potluck and barbecue', async () => {
+  await check('create page: every party type can offer potluck sign-up, on by default for food types', async () => {
     const page = await browser.newPage(phone);
     await page.goto(base + '/');
     await page.waitForSelector('#createView:not(.hidden)');
-    assert.strictEqual(await page.isVisible('#potluckBlock'), true, 'potluck is the default type');
+    assert.strictEqual(await page.isVisible('#potluckBlock'), true, 'potluck section shown for potluck');
+    assert.strictEqual(await page.isChecked('#c_potluck'), true, 'potluck is on by default for potluck');
     await page.click('[data-type="wedding"]');
-    assert.strictEqual(await page.isVisible('#potluckBlock'), false, 'wedding hides potluck sign-up');
+    assert.strictEqual(await page.isVisible('#potluckBlock'), true, 'potluck section still shown for wedding');
+    assert.strictEqual(await page.isChecked('#c_potluck'), false, 'potluck is off by default for wedding');
+    await page.check('#c_potluck');
+    assert.strictEqual(await page.isVisible('#potluckOptions'), true, 'host can turn it on for a wedding');
     await page.click('[data-type="barbecue"]');
-    assert.strictEqual(await page.isVisible('#potluckBlock'), true, 'barbecue shows potluck sign-up');
-    await page.click('[data-type="birthday"]');
-    assert.strictEqual(await page.isVisible('#potluckBlock'), false, 'birthday hides potluck sign-up');
+    assert.strictEqual(await page.isChecked('#c_potluck'), true, 'barbecue is on by default');
     await page.close();
   });
 

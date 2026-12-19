@@ -67,8 +67,8 @@ A web-based invitation platform for hosting potlucks and other events. Hosts cre
 ## Party types
 
 36. Hosts choose a party type first: potluck, barbecue, wedding, birthday, baby shower, bridal shower, or other.
-37. Each type has a matching template: colors, starting title and message, and a thank-you note.
-38. Potluck sign-up is offered only for potluck and barbecue. Their dish categories are filled in from the type.
+37. The party type only chooses the template: colors, starting title and message, and a thank-you note. Every option is available for every type.
+38. Potluck sign-up is available for every type. It is on by default for potluck and barbecue, which also come with dish categories filled in. The host can turn it on or off for any type.
 39. RSVP tracking is included for every type.
 40. Gift registry is available for every type. Hosts can link a store registry or add gifts one by one. Guests claim a gift without logging in. Other guests see it as claimed, never by whom. The host sees claimed status, not names.
 41. Thank-you notes are offered under the gift registry. The host sends each one from their own phone, as with invitations. Platform-sent thank-you notes come later, with the texting or email work in item 32 and the privacy work in items 27–28.
